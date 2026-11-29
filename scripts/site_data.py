@@ -148,6 +148,8 @@ def flows(a, day, imap, window=20):
         prev = f20 - f5
         rec["turn"] = "轉買" if prev < 0 < f5 else ("轉賣" if prev > 0 > f5 else "")
         rec["share"] = fnum(share_t[codes].sum()); rec["share_chg"] = fnum(share_t[codes].sum() - share_avg[codes].sum())
+        tv5 = amt.iloc[-5:][codes].sum().sum() / 1e8      # 產業 5 日成交額（億）
+        rec["flow_r5"] = fnum(rec["all3"]["d5"] / tv5, 4) if tv5 > 0 and rec["all3"]["d5"] is not None else None   # 法人 5 日買超 ÷ 5 日成交額
         rr5, rr20 = r5[codes].dropna(), r20[codes].dropna()
         ab = (piv.iloc[-1][codes] > ma20[codes])[ma20[codes].notna()]
         rec["med_r5"] = fnum(rr5.median()) if len(rr5) else None
@@ -201,7 +203,9 @@ def flows(a, day, imap, window=20):
                 state, reason = "DORMANT", "沒有一致的資金或價格訊號"
         risks = (["擁擠：漲幅與成交占比都在高檔，追價風險高"] if state == "OVERHEATED" else []) + (["資金撤離中"] if state == "FADING" else [])
         r.update(state=state, prev_state=prev, changed=state != prev, reason=reason, why_now=why, risks=risks)
-    out["industries"] = sorted(rows, key=lambda r: -(r["all3"]["d5"] or 0))
+    # 2026-11-29：改依「法人 5 日買超佔產業成交額比例」排序。回測 2020～2025：這個比例排前 20% 的產業，個股之後 20 天平均 +1.46%，
+    # 後 20% 只有 +0.64%（6 年有 5 年成立）；原本的絕對金額排序沒有預測力（大產業不是排最前就是最後）。
+    out["industries"] = sorted(rows, key=lambda r: -(r["flow_r5"] if r.get("flow_r5") is not None else -9))
     STAGE_FILE.parent.mkdir(parents=True, exist_ok=True)
     STAGE_FILE.write_text(json.dumps({"date": out["date"], "prev": prev_map, "stages": {r["industry"]: r["state"] for r in rows}}, ensure_ascii=False))
     # 官方上市三大法人金額（證交所 買進金額－賣出金額），燈號程式每天存在 history/credit
@@ -228,6 +232,9 @@ def stocks(a, names, imap, ins, day, yoy, v2codes, yoy_prev):
                  v5=g.value.transform(lambda x: x.rolling(5, min_periods=3).mean()), v20=g.value.transform(lambda x: x.rolling(20, min_periods=15).mean()),
                  nd=g.cumcount() + 1, l250=g.close.transform(lambda x: x.rolling(250, min_periods=120).min()),
                  r20=g.close.transform(lambda x: x / x.shift(20) - 1))
+    _r = g.close.pct_change(); _r = _r.where(~((_r.abs() > 0.105) & (a.groupby("code").cumcount() >= 5)), 0.0)   # 減資／分割跳動當 0（和選股一樣）
+    a = a.assign(vol20=_r.groupby(a.code).transform(lambda x: x.rolling(20, min_periods=20).std()),
+                 lu4=(_r >= 0.094).astype(int).groupby(a.code).transform(lambda x: x.rolling(4, min_periods=1).sum()))
     tail = a.groupby("code").tail(80)
     inst = {}
     if ins is not None:
@@ -249,12 +256,36 @@ def stocks(a, names, imap, ins, day, yoy, v2codes, yoy_prev):
         w(f"stocks/{code}.json", {"code": code, "name": nm, "industry": ind, "bars": b, "inst": inst.get(code),
                                   "rev_yoy": fnum(yoy.get(code), 1), "v2": v2codes.get(code),
                                   "chk": {"vs_h250": fnum(x.close.iloc[-1] / x.h250.iloc[-1] - 1), "vol_ratio": fnum(x.v5.iloc[-1] / x.v20.iloc[-1], 2),
-                                          "val20": fnum(x.v20.iloc[-1], 0), "ret60": fnum(x.ret60.iloc[-1])},
+                                          "val20": fnum(x.v20.iloc[-1], 0), "ret60": fnum(x.ret60.iloc[-1]),
+                                          "vol20": fnum(x.vol20.iloc[-1], 4), "lu4": int(x.lu4.iloc[-1] or 0), "nd": int(x.nd.iloc[-1])},
                                   "hc": {"r20": fnum(x.r20.iloc[-1]), "dev20": fnum(x.close.iloc[-1] / x.ma20.iloc[-1] - 1), "dev60": fnum(x.close.iloc[-1] / x.ma60.iloc[-1] - 1),
                                          "vs_l250": fnum(x.close.iloc[-1] / x.l250.iloc[-1] - 1), "vol1": fnum(x.value.iloc[-1] / x.v20.iloc[-1], 2),
                                          "chg1": fnum(x.close.iloc[-1] / x.close.iloc[-2] - 1) if len(x) > 1 else None,
                                          "black": bool(x.close.iloc[-1] < x.open.iloc[-1]), "yoy_prev3": fnum(yoy_prev.get(code), 1)}})
     w("search/index.json", sorted(idx))
+    # 產業裡比較有機會的個股：照 V2.2 多頭買進條件打勾，條件符合多的在前、同分依 60 日漲幅（和 V2.2 排名一樣）
+    last = a[a.date == day].set_index("code")
+    lists = {}
+    for code, r in last.iterrows():
+        ind = imap.get(code, "")
+        if not ind or not (r.v20 >= 3e7):      # 上市滿 250 天這裡無法檢查（App 資料只載入今年），由選股程式把關
+            continue
+        y = yoy.get(code)
+        met = [bool(r.close / r.h250 - 1 >= -0.001) if r.h250 == r.h250 else False, bool(r.v5 > r.v20 * 2),
+               bool(y is not None and y == y and y > 20), bool(r.vol20 == r.vol20 and r.vol20 < 0.065), bool((r.lu4 or 0) < 4)]
+        near = r.h250 == r.h250 and r.close / r.h250 - 1 >= -0.10      # 離一年高點 10% 內（快要突破）
+        if sum(met) < 3 or not near:
+            continue
+        I = inst.get(code) or {}
+        f5 = sum((I.get(k) or 0) for k in ("f_5", "t_5", "d_5"))
+        lists.setdefault(ind, []).append({"code": code, "name": names.get(code, ""), "met": met, "n": sum(met) + 1,
+                                          "ret60": fnum(r.ret60), "yoy": fnum(y, 1), "vol20": fnum(r.vol20, 4), "inst5": round(f5 / 1000),
+                                          "vs_h250": fnum(r.close / r.h250 - 1), "vol_ratio": fnum(r.v5 / r.v20, 2), "val20": fnum(r.v20, 0),
+                                          "day_max": fnum(r.v20 * 0.05, 0), "hot": bool((r.r20 or 0) > 0.5 or (r.close / r.ma60 - 1 if r.ma60 == r.ma60 else 0) > 0.4),
+                                          "v2": v2codes.get(code)})
+    for k in lists:
+        lists[k] = sorted(lists[k], key=lambda z: (-z["n"], -(z["ret60"] or -9)))[:15]
+    w("market/ind_stocks.json", {"date": day.strftime("%Y%m%d"), "industries": lists})
     return len(idx)
 
 

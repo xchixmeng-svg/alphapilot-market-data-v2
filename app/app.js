@@ -114,18 +114,29 @@ function flowBlock(F) {
   const rows = (F.industries || []).map(r => `<div class="card tap" ${go(`#/ind/${encodeURIComponent(r.industry)}`)}>
       <div class="row"><span style="font-size:18px;font-weight:650">${esc(r.industry)}</span>${tag(r.state)}<span class="sp"></span><span class="sub num">${r.n} 檔</span><span class="chev">›</span></div>
       <div class="sub num" style="margin-top:6px">法人合計（億）今日 ${s0(r.all3.today)}・5 日 ${s0(r.all3.d5)}・20 日 ${s0(r.all3.d20)}・連${stk(r.all3.streak)}</div>
-      <div class="sub">5 日主要由${esc(r.driver_5d)}推動｜成交占比 ${(r.share * 100).toFixed(1)}%（較 20 日平均 ${sg(+(r.share_chg * 100).toFixed(2))} 個百分點）</div></div>`).join("");
+      <div class="sub">法人 5 日買超佔產業成交 ${r.flow_r5 == null ? "—" : sg(+(r.flow_r5 * 100).toFixed(1)) + "%"}｜5 日主要由${esc(r.driver_5d)}推動｜成交占比 ${(r.share * 100).toFixed(1)}%（較 20 日平均 ${sg(+(r.share_chg * 100).toFixed(2))} 個百分點）</div></div>`).join("");
   return `<h2>資金動態</h2><div class="card">${off}<div class="sub" style="margin:10px 0 6px">全市場估算（上市＋上櫃個股，股數 × 收盤）</div>${instGrid(F.market)}</div>
-    <h2>產業資金（估算）</h2><div class="sub">官方沒有產業別金額：這裡是「個股法人買賣超股數 × 收盤價」加總，依 5 日合計排序；標籤是產業階段。</div>${rows}`;
+    <h2>產業資金（估算）</h2><div class="sub">官方沒有產業別金額：這裡是「個股法人買賣超股數 × 收盤價」加總。依「法人 5 日買超佔產業成交額比例」排序（回測 2020～2025：比例前 20% 的產業，個股之後 20 天平均 +1.5%，後 20% 只有 +0.6%）；標籤是產業階段。點進產業看比較有機會的個股。</div>${rows}`;
+}
+const COND = ["新高", "量增", "營收", "波動", "漲停"];
+function indStocks(L) {
+  if (!L || !L.length) return `<div class="note empty">這個產業目前沒有接近突破的個股（要符合 V2.2 條件 4 項以上，而且離一年高點 10% 內）</div>`;
+  return `<div class="list">${L.map(z => `<div class="li tap" ${go(`#/stock/${z.code}`)}><div class="main">
+      <div class="nm">${esc(z.code)} ${esc(z.name)}${z.v2 ? `　<span class="sub">${esc(z.v2)}</span>` : ""}</div>
+      <div class="why">${z.n === 6 ? "🟡 6／6 全符合" : `${z.n}／6`}　${z.met.map((m, i) => `${m ? "🟡" : "⚪"}${COND[i]}`).join(" ")}${z.hot ? "　⛔ 漲多" : ""}</div>
+      <div class="meta">離一年高點 ${pc(z.vs_h250)}・60 日 ${pc(z.ret60)}・量 ${n2(z.vol_ratio)} 倍・營收年增 ${z.yoy == null ? "—" : sg(z.yoy) + "%"}・波動 ${(z.vol20 * 100).toFixed(1)}%・法人 5 日 ${sg(z.inst5)} 張・每天最多買 ${n0(z.day_max / 1e4)} 萬</div>
+    </div><span class="chev">›</span></div>`).join("")}</div>`;
 }
 async function industryPage(v, name) {
-  const F = await get("market/flows.json");
+  const F = await get("market/flows.json"), IS = await tryget("market/ind_stocks.json");
   const r = (F.industries || []).find(x => x.industry === name);
   if (!r) { v.innerHTML = `<div class="note err">找不到產業 ${esc(name)}</div>`; return; }
   v.innerHTML = `<h1>${esc(name)}</h1><div class="sub"><a ${go("#/radar")}>‹ 行情雷達</a></div><div class="row" style="margin-top:8px">${tag(r.state)}<span class="sub">${r.n} 檔｜前一天：${esc(zh(r.prev_state))}</span></div>
     <div class="card"><div class="sub" style="margin-bottom:6px">${esc(Object.values(r.phrases).join("；"))}</div>${instGrid(r)}</div>
     <div class="card"><div class="sub">階段理由</div><div>${esc(r.reason)}</div><ul class="plain">${(r.why_now || []).map(x => `<li>${esc(x)}</li>`).join("")}</ul>
-    ${(r.risks || []).length ? `<div class="sub" style="margin-top:8px">風險</div><ul class="plain">${r.risks.map(x => `<li>${esc(x)}</li>`).join("")}</ul>` : ""}</div>`;
+    ${(r.risks || []).length ? `<div class="sub" style="margin-top:8px">風險</div><ul class="plain">${r.risks.map(x => `<li>${esc(x)}</li>`).join("")}</ul>` : ""}</div>
+    <h2>比較有機會的個股</h2><div class="sub">依 V2.2 多頭買進條件打勾（🟡 符合、⚪ 不符合；成交額 ≥ 3,000 萬是必要條件），符合越多越前面、同分依 60 日漲幅。6／6 全符合的就是選股程式會買的；自己買請照「每天最多買」分天進場，停損一樣用收盤跌破買價 10% 或跌破季線。</div>
+    ${indStocks(((IS || {}).industries || {})[name])}`;
 }
 
 /* =====================================================================================
@@ -239,7 +250,9 @@ function chk(S) {
   const rows = [["創 250 日新高（差 0.1% 內）", k.vs_h250 == null ? null : k.vs_h250 >= -0.001, `離高點 ${pc(k.vs_h250)}`],
     ["5 日均量 > 20 日均量 2 倍", k.vol_ratio == null ? null : k.vol_ratio > 2, `${n2(k.vol_ratio)} 倍`],
     ["20 日均成交值 ≥ 3,000 萬", k.val20 == null ? null : k.val20 >= 3e7, k.val20 >= 1e8 ? `${n2(k.val20 / 1e8)} 億` : `${n0((k.val20 || 0) / 1e4)} 萬`],
-    ["最新月營收年增 > 20%", S.rev_yoy == null ? null : S.rev_yoy > 20, S.rev_yoy == null ? "沒有資料" : `${sg(S.rev_yoy)}%`]];
+    ["最新月營收年增 > 20%", S.rev_yoy == null ? null : S.rev_yoy > 20, S.rev_yoy == null ? "沒有資料" : `${sg(S.rev_yoy)}%`],
+    ["20 日波動 < 6.5%", k.vol20 == null ? null : k.vol20 < 0.065, k.vol20 == null ? "沒有資料" : `${(k.vol20 * 100).toFixed(1)}%`],
+    ["沒有連 4 根漲停", k.lu4 == null ? null : k.lu4 < 4, k.lu4 == null ? "沒有資料" : `近 4 天漲停 ${k.lu4} 根`]];
   return rows.map(r => `<div style="margin:6px 0">${ok(r[1])} ${esc(r[0])}<span class="sub">　${esc(r[2])}</span></div>`).join("") +
     `<div class="meta">近 60 日漲幅 ${pc(k.ret60)}（候選依這個排名）。另需上市滿 250 天、大盤燈號 ≥ 2 盞且熊市指標沒亮。</div>`;
 }
