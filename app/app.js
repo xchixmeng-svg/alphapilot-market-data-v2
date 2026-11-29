@@ -1,6 +1,6 @@
 "use strict";
 /* AlphaPilot V2（2026-11-22 凍結版）：只讀 data/ 底下雲端每天產生的 JSON，不在手機上推導任何交易狀態。
-   四頁：行情雷達（燈號＋大盤＋資金動態）／今日決策（明天的 V2 買賣單）／我的持股（V2 模擬帳戶＋正常範圍＋策略對照）／搜尋（個股＋法人）。
+   四頁：行情雷達（燈號＋大盤＋資金動態）／今日決策（明天的 V2.2 買賣單）／我的持股（V2 模擬帳戶＋正常範圍＋策略對照）／搜尋（個股＋法人）。
    燈號一律用 🟡 亮、⚪ 沒亮、⛔ 警戒，不靠紅綠色。 */
 const D = "data/";
 const $ = (s, e = document) => e.querySelector(s);
@@ -105,7 +105,7 @@ async function radar(v) {
       <div class="row" style="align-items:baseline;gap:10px"><span class="big num">${n2(t.close)}</span><span class="num ${cls(t.change)}" style="font-size:18px;font-weight:650">${sg(t.change)}（${pc(t.change_pct, 2)}）</span></div>
       <div class="sub num" style="margin-top:4px">成交金額 ${X.turnover ? n0(X.turnover / 1e8) + " 億" : "—"}｜上漲 ${b.up ?? "—"}（漲停 ${b.up_limit ?? "—"}）・下跌 ${b.down ?? "—"}（跌停 ${b.down_limit ?? "—"}）・持平 ${b.flat ?? "—"}</div>
       ${spark((X.series || {}).close)}<div class="meta">近 60 個交易日</div></div>` : `<div class="note warn">大盤資料還沒產生</div>`;
-  v.innerHTML = `<h1>行情雷達</h1><h2>大盤燈號（V2）</h2>${light}<h2>大盤</h2>${idx}` + flowBlock(F);
+  v.innerHTML = `<h1>行情雷達</h1><h2>大盤燈號（V2.2）</h2>${light}<h2>大盤</h2>${idx}` + flowBlock(F);
 }
 function flowBlock(F) {
   if (!F) return `<h2>資金動態</h2><div class="note warn">資金動態還沒產生</div>`;
@@ -143,15 +143,17 @@ async function today(v) {
   const bl = buys.length ? `<div class="list">${buys.map(b => `<div class="li tap" ${go(`#/stock/${b.code}`)}><div class="main"><div class="nm">${esc(b.code)} ${esc(b.name)}</div><div class="why">${esc(zh(b.kind))}・開盤價高於 ${n2(b.buy_max)}（漲停鎖住）就不買</div></div><div class="rt"><b>開盤買</b><div class="meta">每檔 9%</div></div><span class="chev">›</span></div>`).join("")}</div>` : `<div class="note empty">明天沒有要買的</div>`;
   v.innerHTML = `<h1>今日決策</h1>${head}<h2>明天要賣</h2>${sl}<h2>明天要買</h2>${bl}
     ${P.text ? det("pt", "推播全文", lines(P.text), false) : `<div class="note warn" style="margin-top:12px">選股程式還沒產生今天的結果（每個交易日晚上執行）。</div>`}
-    ${det("rule", "V2 規則（2026-11-22 凍結）", lines(RULES), false)}`;
+    ${det("rule", "V2.2 規則（2026-11-29 起）", lines(RULES), false)}`;
 }
 const RULES = `【燈號】大盤 3 燈（錢、人、價）；出場燈亮就全部出場。
 【抓底】6 盞全亮才進場：台幣守住、恐慌過、VIX ≥25、融資或法人燈、切割線、底價區。急跌型（一年高點後 35 天內跌超過 12%）不用等底價區。
 【抓底買法】離 250 日高點最深的 10 檔（20 日均成交值 ≥ 3,000 萬、上市 ≥ 120 天），漲 50% 停利；大盤跌破抓底日 × 0.8 全部停損。
-【多頭買法】3 燈亮 2 盞以上、熊市指標沒亮才買：創 250 日新高、5 日均量 > 20 日均量 2 倍、20 日均成交值 ≥ 3,000 萬、上市 ≥ 250 天、最新月營收年增 > 20%，依 60 日漲幅排前段。
-【多頭賣法】收盤跌破買價 × 0.9，或跌破自己的季線。
+【多頭買法】3 燈亮 2 盞以上、熊市指標沒亮才買：創 250 日新高、5 日均量 > 20 日均量 2 倍、20 日均成交值 ≥ 3,000 萬、上市 ≥ 250 天、最新月營收年增 > 20%，依 60 日漲幅排前段；訊號日已連 4 根漲停的不買；近 20 日波動 ≥ 6.5% 的不買。
+【多頭賣法】收盤跌破買價 × 0.9，或跌破自己的季線；收盤曾漲到買價 2 倍以上，之後從持有期最高收盤回落 15% 就賣（鎖利）。
+【換多頭】三燈亮兩盞時，抓底股分兩天賣完。
 【煞車】帳戶比高點少 20% 而且燈號不到 3 盞，多頭股全部賣出；3 盞全亮時重設高點。
-【部位】每檔 9%、最多 10 檔；手續費＋稅每邊 0.3%。今天收盤決定，明天開盤成交；開盤漲停（≥ 前收 × 1.092）不買。`;
+【部位】每檔 9%、最多 10 檔；手續費＋稅每邊 0.3%。今天收盤決定，明天開盤成交；開盤漲停（≥ 前收 × 1.092）不買。
+【成交量限制】每天買進不超過該股 20 日均成交額 3%（抄底）／5%（多頭），沒買滿的之後 5 天內補；每天賣出不超過 10%，賣不完隔天繼續賣（都是整張）。`;
 
 /* =====================================================================================
    我的持股：V2 模擬帳戶＋正常範圍＋策略對照
@@ -180,10 +182,10 @@ async function mine(v) {
   const ks = A.stats || {};
   const stat = Object.keys(ks).length ? `<div class="wrap"><table class="tbl"><thead><tr><th></th><th>筆數</th><th>勝率</th><th>贏的平均</th><th>輸的平均</th><th>最大虧</th></tr></thead><tbody>
       ${Object.entries(ks).map(([k, x]) => `<tr><td>${esc(zh(k))}</td><td class="num">${x.n}</td><td class="num">${(x.win * 100).toFixed(0)}%</td><td class="num">${pc(x.avg_win)}</td><td class="num">${pc(x.avg_loss)}</td><td class="num">${pc(x.max_loss)}</td></tr>`).join("")}</tbody></table></div><div class="meta">報酬是那一檔 9% 部位自己的漲跌（含手續費），不是占總資金的比例。</div>` : `<div class="note empty">還沒有賣出的成交</div>`;
-  v.innerHTML = `<h1>我的持股</h1><div class="sub">V2 模擬帳戶（100 萬起，照規則自動買賣，不是真實下單）</div>
+  v.innerHTML = `<h1>我的持股</h1><div class="sub">V2.2 模擬帳戶（100 萬起，照規則自動買賣，不是真實下單）</div>
     <div class="card"><div class="sub">帳戶市值</div><div class="big num">${wan(val)}</div><div class="sub num">${val ? pc(val / 1e6 - 1) : "—"}｜現金 ${wan(A.cash)}｜高點 ${wan(A.peak)}（離高點 ${A.peak ? pc(val / A.peak - 1) : "—"}）｜${esc(zh(A.mode || P.mode))}</div>${eqChart(A.eq)}</div>
     <h2>持股</h2>${hold}<h2>正常範圍檢查</h2>${checks}<h2>實際成交統計</h2>${stat}<h2>策略對照</h2>${cmp}<h2>最近成交</h2>${trades}
-    <h2>V2 回測（2008～2025）</h2><div class="list"><div class="li tap" ${go("#/bt")}><div class="main"><div class="nm">逐年績效・逐次事件・746 筆交易明細</div><div class="why">100 萬 → 9,862 萬，最大回撤 −28.5%</div></div><span class="chev">›</span></div></div>`;
+    <h2>V2.2 回測（2008～2025）</h2><div class="list"><div class="li tap" ${go("#/bt")}><div class="main"><div class="nm">逐年績效・逐次事件・753 筆交易明細</div><div class="why">100 萬 → 1 億 6,719 萬，最大回撤 −27.9%</div></div><span class="chev">›</span></div></div>`;
 }
 
 /* =====================================================================================
@@ -241,13 +243,43 @@ function chk(S) {
   return rows.map(r => `<div style="margin:6px 0">${ok(r[1])} ${esc(r[0])}<span class="sub">　${esc(r[2])}</span></div>`).join("") +
     `<div class="meta">近 60 日漲幅 ${pc(k.ret60)}（候選依這個排名）。另需上市滿 250 天、大盤燈號 ≥ 2 盞且熊市指標沒亮。</div>`;
 }
+function bin(bins, x) { for (let i = 0; i < bins.length - 1; i++) if (x > bins.at(i) && x <= bins.at(i + 1)) return i; return -1; }
+function health(S, H, V) {
+  const h = S.hc || {}, I = S.inst, g = ((V || {}).lights || {}).green, items = [];
+  const add = (bad, name, txt) => items.push({ bad, name, txt });
+  if (h.r20 != null) add(h.r20 > 0.5 || h.dev60 > 0.4, "追高", `近 20 天 ${pc(h.r20)}、離月線 ${pc(h.dev20)}、離季線 ${pc(h.dev60)}` + (h.r20 > 0.5 || h.dev60 > 0.4 ? "：已經漲很多，追進去容易買在高點" : ""));
+  if (h.vol1 != null) add(h.vol1 > 3 && h.black, "成交量", `今天量是 20 日均量 ${n2(h.vol1)} 倍、${h.black ? "收黑" : "收紅"}` + (h.vol1 > 3 && h.black ? "：爆量收黑，可能有人在出貨" : ""));
+  if (S.rev_yoy == null) add(null, "業績", "沒有月營收資料");
+  else { const slow = h.yoy_prev3 != null && S.rev_yoy - h.yoy_prev3 < -20; add(S.rev_yoy < 0 || slow, "業績", `最新月營收年增 ${sg(S.rev_yoy)}%（前 3 個月平均 ${h.yoy_prev3 == null ? "—" : sg(h.yoy_prev3) + "%"}）` + (S.rev_yoy < 0 ? "：營收衰退" : slow ? "：成長在變慢，V2 的輸家常見這個狀況" : "")); }
+  if (!I) add(null, "法人", "沒有法人資料");
+  else { const s5 = (I.f_5 || 0) + (I.t_5 || 0), s20 = (I.f_20 || 0) + (I.t_20 || 0); add(s5 < 0 && s20 < 0, "法人", `外資＋投信 5 日 ${sg(Math.round(s5 / 1000))} 張、20 日 ${sg(Math.round(s20 / 1000))} 張` + (s5 < 0 && s20 < 0 ? "：一直在賣" : "")); }
+  if (g != null) add(g < 2, "大盤", `燈號亮 ${g}／3` + (g < 2 ? "：大盤不好時，個股突破大多失敗" : ""));
+  let cell = null;
+  if (H && h.r20 != null && h.dev60 != null) cell = H.cells[`${bin(H.r_bins, h.r20)}_${bin(H.d_bins, h.dev60)}`];
+  const nbad = items.filter(x => x.bad).length, hot = items.find(x => x.name === "追高")?.bad || (cell && cell.bad20 > 0.3);
+  const verdict = hot ? "⛔ 過熱：現在追進去風險高" : nbad >= 2 ? `⛔ 風險偏高：${nbad} 項要注意` : nbad === 1 ? "🟡 大致正常，有 1 項要注意" : "🟡 沒有明顯風險";
+  const B = (H || {}).base || {};
+  const hist = cell ? `<div class="sub" style="margin-top:10px">過去 18 年同樣狀態（20 天 ${pc(h.r20, 0)}、離季線 ${pc(h.dev60, 0)}）的股票，隔天買進後：</div>
+    <div class="wrap"><table class="tbl"><thead><tr><th></th><th>這種狀態</th><th>所有股票</th></tr></thead><tbody>
+    <tr><td>20 天後上漲機率</td><td class="num">${(cell.win20 * 100).toFixed(0)}%</td><td class="num">${(B.win20 * 100).toFixed(0)}%</td></tr>
+    <tr><td>20 天平均報酬</td><td class="num">${pc(cell.f20)}</td><td class="num">${pc(B.f20)}</td></tr>
+    <tr><td>60 天後上漲機率</td><td class="num">${(cell.win60 * 100).toFixed(0)}%</td><td class="num">${(B.win60 * 100).toFixed(0)}%</td></tr>
+    <tr><td>20 天內中途最深（中位數）</td><td class="num">${pc(cell.dd20)}</td><td class="num">${pc(B.dd20)}</td></tr>
+    <tr><td>20 天內曾跌超過 15%</td><td class="num">${(cell.bad20 * 100).toFixed(0)}%</td><td class="num">—</td></tr></tbody></table></div>
+    <div class="meta">樣本 ${n0(cell.n)} 次，含手續費。這是過去的機率，不是預測。</div>` : `<div class="meta" style="margin-top:8px">這種狀態歷史樣本太少，沒有對照。</div>`;
+  return `<div style="font-size:18px;font-weight:700">${esc(verdict)}</div>
+    ${items.map(x => `<div style="margin:8px 0">${x.bad == null ? "⚪" : x.bad ? "⛔" : "🟡"} <b>${esc(x.name)}</b>　<span class="sub">${esc(x.txt)}</span></div>`).join("")}
+    <div class="sub">位置：離一年高點 ${pc((S.chk || {}).vs_h250)}、離一年低點 ${pc(h.vs_l250)}</div>${hist}`;
+}
 async function stock(v, code) {
-  const S = await get(`stocks/${code}.json`), b = S.bars || {}, c = (b.c || []).at(-1), p = (b.c || []).at(-2);
+  const [S, H, V] = await Promise.all([get(`stocks/${code}.json`), tryget("health.json"), tryget("v2.json")]);
+  const b = S.bars || {}, c = (b.c || []).at(-1), p = (b.c || []).at(-2);
   v.innerHTML = `<h1>${esc(S.code)} ${esc(S.name)}</h1><div class="sub"><a ${go("#/find")}>‹ 搜尋</a>　${esc(S.industry || "")}</div>
     ${S.v2 ? `<div class="note" style="margin-top:8px">🟡 ${esc(S.v2)}</div>` : ""}
     <div class="card"><div class="row" style="align-items:baseline;gap:10px"><span class="big num">${n2(c)}</span><span class="num ${cls(c - p)}" style="font-size:18px">${p ? pc(c / p - 1, 2) : ""}</span></div>
     <dl class="kv num" style="margin-top:8px"><dt>月線／季線</dt><dd>${n2((b.ma20 || []).at(-1))}／${n2((b.ma60 || []).at(-1))}</dd><dt>最新月營收年增</dt><dd>${S.rev_yoy == null ? "—" : sg(S.rev_yoy) + "%"}</dd></dl></div>
-    <h2>V2 多頭買進條件（以今天收盤看）</h2><div class="card">${chk(S)}</div>
+    <h2>個股健檢</h2><div class="card">${health(S, H, V)}</div>
+    <h2>V2.2 多頭買進條件（以今天收盤看）</h2><div class="card">${chk(S)}</div>
     <div class="card">${chartBars(b)}</div><h2>法人買賣超</h2><div class="card">${instTable(S.inst)}</div>`;
 }
 
@@ -262,17 +294,32 @@ async function bt(v) {
     <div class="meta">「比出場價」：回場時大盤比出場時高或低多少（負數＝出場有躲掉跌幅）。「離底」：回場點比這段最低點高多少。</div>`;
   const rows = B.trades.slice().reverse();
   const tl = q => rows.filter(r => !q || String(r[ix("code")]).startsWith(q) || String(r[ix("ent")]).startsWith(q)).slice(0, 200).map(r => `<tr><td class="num">${r[ix("code")]}</td><td>${esc(zh(r[ix("kind")]))}</td><td class="num">${r[ix("ent")].slice(0, 4)}/${md(r[ix("ent")])} ${n2(r[ix("epx")])}</td><td class="num">${md(r[ix("out")])} ${n2(r[ix("opx")])}</td><td class="num">${pc(r[ix("ret")])}</td><td>${esc(r[ix("why")])}</td></tr>`).join("");
-  v.innerHTML = `<h1>V2 回測</h1><div class="sub"><a ${go("#/mine")}>‹ 我的持股</a>　${esc(B.period)}，100 萬起，今天決定、明天開盤成交，含手續費與稅，不含配息</div>
+  v.innerHTML = `<h1>V2.2 回測</h1><div class="sub"><a ${go("#/mine")}>‹ 我的持股</a>　${esc(B.period)}，100 萬起，今天決定、明天開盤成交，含手續費與稅，不含配息</div>
     <div class="card"><dl class="kv num"><dt>期末</dt><dd>${wan(B.end)}</dd><dt>年化</dt><dd>${pc(B.cagr)}</dd><dt>最大回撤</dt><dd>${pc(B.max_dd)}</dd></dl></div>
     <h2>逐年</h2>${yr}<h2>多頭股 vs 抓底股</h2>${st}<h2>每一次出場事件</h2>${ev}
     <h2>交易明細</h2><input id="tq" class="search" placeholder="輸入代號或年份（例：2330、2020）" inputmode="search"><div class="wrap"><table class="tbl"><thead><tr><th>代號</th><th>類型</th><th>買</th><th>賣</th><th>報酬</th><th>原因</th></tr></thead><tbody id="tb">${tl("")}</tbody></table></div><div class="meta">最多顯示 200 筆，用搜尋找其他的。</div>`;
   $("#tq").oninput = e => $("#tb").innerHTML = tl(e.target.value.trim());
 }
+const WAKE = "https://alphapilot-brief.xchixmeng.workers.dev";
 async function sys(v) {
   const B = await tryget("build.json");
   v.innerHTML = `<h1>系統</h1><div class="card"><dl class="kv num"><dt>資料日</dt><dd>${md((B || {}).date)}</dd><dt>產生時間</dt><dd>${esc((B || {}).built_at || "—")}</dd>
-    <dt>個股</dt><dd>${n0((B || {}).stocks)} 檔</dd><dt>法人資料</dt><dd>${(B || {}).inst_ok ? "已到" : "未到"}</dd><dt>策略</dt><dd>V2（2026-11-22 凍結）</dd></dl></div>
-    <div class="card sub">全部資料在雲端（GitHub Actions）每天收盤後產生，家裡電腦不用開。燈號 15:00 後、選股 21:00 後融資公布再更新一次。</div>`;
+    <dt>個股</dt><dd>${n0((B || {}).stocks)} 檔</dd><dt>法人資料</dt><dd>${(B || {}).inst_ok ? "已到" : "未到"}</dd><dt>策略</dt><dd>V2.2（2026-11-29 起）</dd></dl></div>
+    <div class="card"><div style="font-weight:700">資料沒更新？</div><div class="sub" id="wkst">檢查中…</div>
+    <button id="wkbtn" class="btn" style="margin-top:8px;width:100%;padding:12px;font-size:16px">立即抓資料</button><div class="sub" id="wkmsg"></div></div>
+    <div class="card sub">全部資料在雲端產生，家裡電腦不用開。Cloudflare 每天準時叫 GitHub 跑：06:30 早上燈號、13:10 下午燈號、17:35 抓收盤資料（接著算燈號和選股）、21:45 融資公布後再算一次；18:30～22:30 每小時檢查，資料沒進來會自動再叫。這個按鈕是手動後手。</div>`;
+  const st = $("#wkst"), btn = $("#wkbtn"), msg = $("#wkmsg");
+  const show = j => {
+    const last = j.last ? `；上次叫醒 ${new Date(j.last.at).toLocaleTimeString("zh-TW", { hour: "2-digit", minute: "2-digit", hour12: false })}（${({ auto: "自動補抓", clock: "定時", app: "按鈕" })[j.last.by] || j.last.by}）` : "";
+    st.textContent = (j.holiday ? `今天 ${md(j.today)} 休市` : j.data_ready ? `🟡 今天 ${md(j.today)} 的資料已經進來` : `⛔ 今天 ${md(j.today)} 的資料還沒進來`) + last;
+  };
+  try { show(await (await fetch(WAKE + "/api/refresh-status", { cache: "no-store" })).json()); } catch (e) { st.textContent = "連不到雲端 Worker"; }
+  btn.onclick = async () => {
+    btn.disabled = true; msg.textContent = "叫醒中…";
+    try { const j = await (await fetch(WAKE + "/api/refresh", { method: "POST" })).json(); show(j); msg.textContent = (j.ok ? "🟡 " : "⛔ ") + j.msg; }
+    catch (e) { msg.textContent = "⛔ 連不到雲端 Worker：" + e.message; }
+    setTimeout(() => { btn.disabled = false; }, 10000);
+  };
 }
 
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
