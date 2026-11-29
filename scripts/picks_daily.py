@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""每日選股 V2（2026-11-22 凍結版）。規則在 picks_core.py（和歷史回測共用、逐筆對帳 746/746 一致）。
+"""每日選股 V2.2（2026-11-29 正式版）。規則在 picks_core.py（和歷史回測共用）。
+V2.2：多頭股 20 日波動 ≥ 6.5% 不買；每天買進 ≤ 20 日均成交額 3%／5%（沒買滿之後補）、賣出 ≤ 10%（分天賣）；換多頭時抓底股分兩天賣。
 
 每晚燈號算完後跑：
   1. 用今天的開盤價執行昨晚的單（N+1）
@@ -24,8 +25,8 @@ ROOT = Path(__file__).resolve().parent.parent
 DATA = ROOT / "data"
 OUT = DATA / "extra" / "picks"
 LIGHTS = DATA / "extra" / "lights"
-# 正常範圍（V2 回測 2008～2025 的最差值）與警戒線
-NORMAL = {"dd": (-27.7, -35), "year": (-18.4, -28), "win30": (17, 13), "streak": (16, 24)}   # V2.1 回測（2026-11-23）
+# 正常範圍（回測 2008～2025 的最差值）與警戒線
+NORMAL = {"dd": (-27.9, -35), "year": (-16.6, -28), "win30": (7, 3), "streak": (21, 24)}   # V2.2 回測 2008～2025（2026-11-29）；30 筆勝率歷史最低 7%（2024/08～2025/01），之後 2025 年 +53%，所以警戒放在 3%
 
 
 # ---------- 資料 ----------
@@ -74,6 +75,7 @@ def features(day):
     a["val20"] = g.value.transform(lambda x: x.rolling(20, min_periods=15).mean())
     a["val5"] = g.value.transform(lambda x: x.rolling(5, min_periods=3).mean())
     a["n"] = g.cumcount() + 1
+    a["vol20"] = (a.acl / g.acl.shift(1) - 1).groupby(a.code).transform(lambda x: x.rolling(20, min_periods=20).std())   # V2.2 波動
     a["prev_raw"] = g.close.shift(1)
     try:   # V2.1：訊號日已連 LU 根漲停（收盤漲幅 ≥ 9.4%）不買
         lu = (a.close / a.prev_raw - 1 >= 0.094).astype(int)
@@ -85,7 +87,7 @@ def features(day):
     F = pd.DataFrame({
         "close": today.acl, "open": today.aop, "raw_open": today.open, "prev_raw": today.prev_raw,
         "ma60": today.ma60, "toh": today.acl / today.h250 - 1, "ret60": today.ret60,
-        "val20": today.val20, "val5": today.val5, "n": today.n, "lu_n": today.lu_n})
+        "val20": today.val20, "val5": today.val5, "n": today.n, "lu_n": today.lu_n, "vol20": today.vol20})
     F["name"] = [names.get(c, "") for c in F.index]
     ti = {d: i for i, d in enumerate(sorted(a.date.unique()))}
     held_last = {c: (float(lastrow.at[c, "acl"]), ti[t] - ti[lastrow.at[c, "date"]]) for c in lastrow.index}
@@ -147,7 +149,7 @@ def main():
     # 1) 執行昨晚的單（今天開盤）
     done = []
     pend = st.get("pend") or {}
-    if pend.get("sells") or pend.get("buys") or pend.get("sellall") or st.get("carry"):
+    if pend.get("sells") or pend.get("buys") or pend.get("sellall") or pend.get("topup") or st.get("carry"):
         opn = F.open.dropna().to_dict()
         lim_open = F.raw_open.dropna().to_dict()
         lim_ref = F.prev_raw.dropna().to_dict()
@@ -174,12 +176,15 @@ def main():
 
     def candM():
         x = F[(F.val20 >= 3e7) & (F.n >= 250) & (F.toh >= -0.001) & (F.val5 > F.val20 * K.VOLR)]
-        x = x[[yoy.get(c, np.nan) > 20 for c in x.index]]
+        x = x[np.array([yoy.get(c, np.nan) > 20 for c in x.index], dtype=bool)]   # 空清單也要回傳空表（不能用 list 索引）
         if K.LU:
             x = x[~(x.lu_n >= K.LU)]
+        if K.VOLMAX:      # V2.2：20 日波動 ≥ 6.5% 不買
+            x = x[x.vol20 < K.VOLMAX]
         return list(x.sort_values("ret60", ascending=False).index[:40])
 
-    sells, buys, sellall, room, log = K.decide(st, day, close, ma, act, g3, taiex, bear, candA, candM)
+    liq = {c: float(v) for c, v in F.val20.to_dict().items() if v == v}
+    sells, buys, sellall, room, log = K.decide(st, day, close, ma, act, g3, taiex, bear, candA, candM, liq=liq)
     val = st["value"]
     st.setdefault("eq", {})[day] = round(val)
     pos = st["pos"]
@@ -199,7 +204,7 @@ def main():
     tf = OUT / "trades.csv"
     if tf.exists():
         tr = pd.read_csv(tf, dtype={"code": str})
-        b = tr[(tr.side == "賣") & (tr.kind == "多頭")]
+        b = tr[(tr.side == "賣") & (tr.kind == "多頭") & ~tr.why.astype(str).str.contains("分天賣")]
         if len(b) >= 30:
             win30 = (b.ret.tail(30) > 0).mean() * 100
         s = 0
@@ -241,18 +246,30 @@ def main():
     if nbuy > 0:
         lines += ["", f"━━ 明天開盤買進（前 {nbuy} 檔，每檔約 {per / 1e4:.1f} 萬）━━"]
         for k, b in enumerate(buys[:nbuy + 3]):
-            c = b["code"]; x = close.get(c); sh = math.floor(per / (x * (1 + K.CIN))) if x else 0
+            c = b["code"]; x = close.get(c)
+            amt = min(per, K.LIQ_BUY.get(b["kind"], 1) * float(F.val20.get(c))) if F.val20.get(c) == F.val20.get(c) else per
+            sh = K.lot_shares(amt, x) if x else 0
+            part = f"（量不夠：今天只買 {amt / 1e4:.0f} 萬，之後 5 天補到 {per / 1e4:.0f} 萬）" if amt < per * 0.95 else ""
             tag = "🟡" if k < nbuy else "⚪ 備選"
             if b["kind"] == "抄底":
                 why = f"離一年高點 {F.toh.get(c) * 100:.0f}%"; stop = "不設停損；漲 50% 停利；大盤再跌 20% 全賣"
             else:
                 why = (f"創一年新高、60 天 {F.ret60.get(c) * 100:+.0f}%、量 {F.val5.get(c) / F.val20.get(c):.1f} 倍、"
-                       f"營收年增 {yoy.get(c, float('nan')):+.0f}%")
+                       f"營收年增 {yoy.get(c, float('nan')):+.0f}%、20 日波動 {F.vol20.get(c) * 100:.1f}%")
                 stop = f"停損：收盤跌破 {x * 0.9:.1f}（−10%）或跌破季線 {F.ma60.get(c):.1f}；漲到 {x * 2:.1f}（2 倍）後從最高回落 15% 鎖利"
-            lines.append(f"{tag} {F.name.get(c, '')} {c}　收 {x:.2f}　約 {lot(sh)}")
+            lines.append(f"{tag} {F.name.get(c, '')} {c}　收 {x:.2f}　約 {lot(sh)}{part}")
             lines.append(f"　　{why}｜{stop}")
         lines.append("開盤漲停就買不到，改買下一檔")
-    if not sells and not nbuy and not sellall:
+    tops = st["pend"].get("topup") or []
+    if tops:
+        lines += ["", "━━ 明天開盤補單（前幾天量不夠沒買滿）━━"]
+        for u in tops:
+            k_ = pos[u['code']]['kind']; lv = (st["pend"].get("liq") or {}).get(u['code'])
+            day_amt = min(u['amt'], K.LIQ_BUY.get(k_, 1) * lv) if lv else u['amt']
+            lines.append(f"🟡 {F.name.get(u['code'], '')} {u['code']}　明天補約 {day_amt / 1e4:.0f} 萬（還差 {u['amt'] / 1e4:.0f} 萬；每天最多 20 日均成交額 {K.LIQ_BUY.get(k_, 0) * 100:.0f}%）")
+    if st.get("carry"):
+        lines += ["", "⛔ 量不夠還沒賣完、明天繼續賣：" + "、".join(f"{F.name.get(c, '')} {c}" for c in st["carry"])]
+    if not sells and not nbuy and not sellall and not tops and not st.get("carry"):
         lines.append("今天沒有要買賣的")
     if pos:
         lines += ["", f"━━ 持股 {len(pos)} 檔 ━━"]
@@ -262,9 +279,9 @@ def main():
                          f"現 {x:.2f}，{(x / p['epx'] - 1) * 100:+.0f}%")
     lines += ["", f"模擬帳戶 {val / 1e4:,.1f} 萬（100 萬起，{(val / K.CASH0 - 1) * 100:+.1f}%）", "━━ 正常範圍 ━━"] + checks
     text = "\n".join(lines)
-    has_orders = bool(sells or sellall or nbuy > 0 or alarms)
+    has_orders = bool(sells or sellall or nbuy > 0 or alarms or tops or st.get("carry"))
     tsmc = F.close.get("2330")
-    out = {"date": ymd, "version": "v2.1", "mode": st["mode"], "notify": has_orders, "text": text, "value": round(val), "alarms": alarms, "checks": checks,
+    out = {"date": ymd, "version": "v2.2", "mode": st["mode"], "notify": has_orders, "text": text, "value": round(val), "alarms": alarms, "checks": checks,
            "tsmc_close": (round(float(tsmc), 1) if tsmc == tsmc else None),
            "picks": [dict(code=b["code"], name=F.name.get(b["code"], ""), market="", kind=b["kind"],
                           buy_max=round(float(F.close.get(b["code"])) * 1.092, 2)) for b in buys[:nbuy]],

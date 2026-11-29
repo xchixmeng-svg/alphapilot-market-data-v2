@@ -1,4 +1,10 @@
-"""選股核心（V2.1＝影子 A 升正式，2026-11-23）：V2 加兩條：漲 100% 後從最高收盤回落 15% 賣（鎖利）、訊號日已連 4 根漲停不買（在 picks_daily 的候選篩）。
+"""選股核心（V2.2＝正式版，2026-11-29）：V2.1 加四條：
+  1. 多頭候選：訊號日 20 日波動（還原收盤日報酬標準差）≥ 6.5% 不買（候選篩在 picks_daily，門檻 VOLMAX）
+  2. 每天買進 ≤ 該股 20 日均成交額 × 3%（抄底）／5%（多頭）；量不夠沒買滿，之後 5 個交易日繼續補到每檔 9%
+  3. 每天賣出 ≤ 該股 20 日均成交額 × 10%（整張），賣不完隔天繼續賣
+  4. 三燈亮兩盞換多頭：剩下的抓底股分兩天賣
+  成交量限制只在有傳入 liq（代號 → 訊號日 20 日均成交額，元）時生效；沒傳就和 V2.1 完全一樣。
+V2.1（2026-11-23）：V2 加兩條：漲 100% 後從最高收盤回落 15% 賣（鎖利）、訊號日已連 4 根漲停不買（在 picks_daily 的候選篩）。
 原 V2（2026-11-22 凍結）：線上 picks_daily.py 和歷史對帳共用這一份。
 
 全部 N+1：第 N 天收盤後判斷（decide），第 N+1 天開盤成交（execute）。
@@ -18,6 +24,11 @@ import math
 
 SLOT, MAXN, TP, STOP, BRAKE, VOLR, DS = 0.09, 10, 0.50, -0.10, 0.20, 2.0, 0.20
 ARM, TRAIL, LU = 1.0, 0.15, 4     # V2.1 鎖利：漲 100% 後回落 15%；連 LU 根漲停不買（設 None 就是原 V2）
+VOLMAX = 0.065                    # V2.2 多頭候選：20 日波動 ≥ 6.5% 不買（設 None 就是 V2.1）
+LIQ_BUY = {"抄底": 0.03, "多頭": 0.05}   # V2.2 每天買進上限（20 日均成交額的比例）
+LIQ_SELL = 0.10                   # V2.2 每天賣出上限
+TOPUP_DAYS = 5                    # V2.2 沒買滿時繼續補的交易日數
+SPLIT_SWITCH = True               # V2.2 換多頭時抓底股分兩天賣
 CIN, COUT = 0.003, 0.003
 CASH0 = 1_000_000
 
@@ -48,12 +59,19 @@ def lot_shares(amt, px, cap=None):
     return min(odd, 999) if odd > 0 else 0
 
 
-def execute(st, day, opn, lim_open, lim_ref, lim, last_px, days_since_px, fractional=True, size=None):
-    """第 N+1 天開盤：先賣後買。opn: code→今天開盤（成交價）；lim_open／lim_ref: 判斷開盤漲停用的開盤價和前收
+def _ok(x):
+    return x == x and bool(x)
+
+
+def execute(st, day, opn, lim_open, lim_ref, lim, last_px, days_since_px, fractional=True, size=None, liq=None):
+    """第 N+1 天開盤：先賣、再買、再補單。opn: code→今天開盤（成交價，還原後）；lim_open／lim_ref: 判斷開盤漲停用的原始開盤價和前收
     （線上用原始價格，除權息日用參考價，不用到當天收盤）；lim: 漲停門檻倍數；
-    last_px: code→最後一筆收盤；days_since_px: code→距最後一筆價格幾個交易日。回傳成交紀錄。"""
+    last_px: code→最後一筆收盤；days_since_px: code→距最後一筆價格幾個交易日；
+    liq: code→訊號日 20 日均成交額（元），沒傳就用昨晚 decide 存的 pend["liq"]，兩者都沒有就不限量。回傳成交紀錄。"""
     done = []
     pend = st["pend"]
+    if liq is None:
+        liq = pend.get("liq")
     todo = list(st["pos"]) if pend.get("sellall") else list(dict.fromkeys(st["carry"] + pend.get("sells", [])))
     st["carry"] = []
     for c in todo:
@@ -61,56 +79,104 @@ def execute(st, day, opn, lim_open, lim_ref, lim, last_px, days_since_px, fracti
             continue
         x = opn.get(c)
         note = ""
-        if not (x == x and x):
+        if not _ok(x):
             if days_since_px.get(c, 0) >= 20 and last_px.get(c):
                 x = last_px[c]; note = "（停牌 20 天，用最後收盤價出清）"
             else:
                 st["carry"].append(c); continue
-        p = st["pos"].pop(c)
-        st["cash"] += p["sh"] * x * (1 - COUT)
+        p = st["pos"][c]
+        q = p["sh"]
+        lv = liq.get(c) if liq else None
+        if lv and note == "":
+            xr = lim_open.get(c, x)
+            xr = xr if _ok(xr) else x
+            qr = max(math.floor(LIQ_SELL * lv / xr / 1000) * 1000, 1000)   # 今天最多賣幾股（原始股數，整張）
+            if qr < p["sh"] * x / xr - 0.5:
+                q = qr * xr / x; note = "（量不夠，分天賣）"
+        if q >= p["sh"] - 1e-9:
+            q = p["sh"]; st["pos"].pop(c)
+        else:
+            p["sh"] -= q; st["carry"].append(c)
+        st["cash"] += q * x * (1 - COUT)
         why = "大盤出場訊號" if pend.get("sellall") and c not in st["why"] else st["why"].get(c, "大盤出場訊號")
-        done.append(dict(date=day, side="賣", code=c, kind=p["kind"], sig=p.get("sig"), ent=p["ent"], epx=p["epx"], px=x, sh=p["sh"],
+        done.append(dict(date=day, side="賣", code=c, kind=p["kind"], sig=p.get("sig"), ent=p["ent"], epx=p["epx"], px=x, sh=q,
                          ret=x * (1 - COUT) / (p["epx"] * (1 + CIN)) - 1, why=why + note))
-        st["why"].pop(c, None)
-    if pend.get("buys"):
+        if c not in st["pos"]:
+            st["why"].pop(c, None)
+            if pend.get("sellall"):
+                pass
+    if pend.get("buys") or pend.get("topup"):
         # 賣出後的帳戶價值＝現金＋剩下持股（訊號日價格），和回測一樣
         val = nav(st, pend.get("px", {}))
-        for b in pend["buys"]:
+        reserve = val * (1 - MAXN * SLOT)
+        for b in pend.get("buys", []):
             c = b["code"]
-            if len(st["pos"]) >= MAXN or st["cash"] - val * (1 - MAXN * SLOT) < val * 0.02:
+            if len(st["pos"]) >= MAXN or st["cash"] - reserve < val * 0.02:
                 break
             if c in st["pos"]:
                 continue
             x = opn.get(c); pc = lim_ref.get(c); xo = lim_open.get(c, x)
-            if not (x == x and x) or (pc == pc and pc and xo == xo and xo >= pc * lim):
+            if not _ok(x) or (_ok(pc) and _ok(xo) and xo >= pc * lim):
                 continue
-            cap = st["cash"] - val * (1 - MAXN * SLOT)
-            amt = min(cap, val * SLOT)
+            cap = st["cash"] - reserve
+            plan = val * SLOT
+            amt = min(cap, plan)
+            lv = liq.get(c) if liq else None
+            limited = bool(lv) and LIQ_BUY.get(b["kind"], 1) * lv < amt * 0.95
+            if lv:
+                amt = min(amt, LIQ_BUY.get(b["kind"], 1) * lv)
             sh = size(c, amt, x, cap) if size else (amt / (x * (1 + CIN)) if fractional else lot_shares(amt, x, cap))
             if sh <= 0:
                 continue
             st["pos"][c] = dict(sh=sh, kind=b["kind"], ent=day, epx=x, sig=pend.get("day"))
+            if limited:
+                st["pos"][c].update(tgt=plan, tday=0)
             st["cash"] -= sh * x * (1 + CIN)
             done.append(dict(date=day, side="買", code=c, kind=b["kind"], sig=pend.get("day"), ent=day, epx=x, px=x, sh=sh, ret=None, why=""))
+        for u in pend.get("topup", []):      # V2.2 補單：昨天沒買滿的
+            c = u["code"]; p = st["pos"].get(c)
+            if p is None:
+                continue
+            x = opn.get(c); pc = lim_ref.get(c); xo = lim_open.get(c, x)
+            if not _ok(x) or (_ok(pc) and _ok(xo) and xo >= pc * lim):
+                continue
+            cap = st["cash"] - reserve
+            lv = liq.get(c) if liq else None
+            amt = min(u["amt"], cap, LIQ_BUY.get(p["kind"], 1) * lv if lv else u["amt"])
+            if amt <= 0:
+                continue
+            sh = size(c, amt, x, amt) if size else (amt / (x * (1 + CIN)) if fractional else lot_shares(amt, x, amt))
+            if sh <= 0:
+                continue
+            p["epx"] = (p["sh"] * p["epx"] + sh * x) / (p["sh"] + sh); p["sh"] += sh
+            st["cash"] -= sh * x * (1 + CIN)
+            done.append(dict(date=day, side="買", code=c, kind=p["kind"], sig=pend.get("day"), ent=p["ent"], epx=x, px=x, sh=sh, ret=None, why="補單"))
     st["pend"] = {"sells": [], "buys": [], "sellall": False}
     return done
 
 
-def decide(st, day, close, ma60, act, g, taiex, bear, candA, candM):
+def decide(st, day, close, ma60, act, g, taiex, bear, candA, candM, liq=None):
     """第 N 天收盤：依燈號事件、三燈、熊市指標決定明天的單。close/ma60: code→值；candA/candM: 函式，回傳排序好的代號清單。
-    act: 'exit'／'bottom'／'back'／''（燈號這天的動作）。回傳 (sells, buys, sellall, room)"""
+    act: 'exit'／'bottom'／'back'／''（燈號這天的動作）。liq: code→今天的 20 日均成交額（元），存給明天開盤用。
+    回傳 (sells, buys, sellall, room, log)"""
     pos = st["pos"]; why = st["why"]
     val = nav(st, close)
     sells, buys, sellall, room = [], [], False, 0
     log = None
+    topup = []
 
     def fin():
         st["pend"] = {"sells": sells, "buys": buys, "sellall": sellall, "day": day, "px": dict(close)}
+        if topup:
+            st["pend"]["topup"] = topup
+        if liq is not None:
+            keep = set(pos) | {b["code"] for b in buys}
+            st["pend"]["liq"] = {c: float(liq[c]) for c in keep if c in liq and liq[c] == liq[c]}
         st["last_date"] = day; st["value"] = val
         return sells, buys, sellall, room, log
 
     if act == "exit":
-        why.clear(); sellall = True; st["mode"] = "cash"; log = "出場"
+        why.clear(); sellall = True; st["mode"] = "cash"; log = "出場"; st.pop("split", None)
         return fin()
     if st["mode"] == "cash":
         if act == "bottom":
@@ -128,6 +194,7 @@ def decide(st, day, close, ma60, act, g, taiex, bear, candA, candM):
         for c in pos: why[c] = "抓底災難停損"
         sells = list(pos); st["mode"] = "cashds"; log = "抓底災難停損"
         return fin()
+    switched = False
     if st["mode"] == "bottom":
         for c, p in pos.items():
             x = close.get(c)
@@ -135,11 +202,21 @@ def decide(st, day, close, ma60, act, g, taiex, bear, candA, candM):
                 sells.append(c); why[c] = "抓底股漲50%停利"
         left = [c for c, p in pos.items() if p["kind"] == "抄底" and c not in sells]
         if g >= 2 or not left:
-            sells += left
-            for c in left: why[c] = "三燈兩盞，抓底股換多頭"
-            st["mode"] = "bull"; st["peak"] = val; log = "轉多頭"
+            h1 = left[:(len(left) + 1) // 2] if SPLIT_SWITCH else left
+            sells += h1
+            for c in h1: why[c] = "三燈兩盞，抓底股換多頭"
+            if len(h1) < len(left):
+                st["split"] = left[len(h1):]
+            st["mode"] = "bull"; st["peak"] = val; log = "轉多頭"; switched = True
         else:
+            for c, p in pos.items():       # 抓底期間的補單
+                if p.get("tgt") and c not in sells:
+                    _topup(c, p, topup)
             return fin()
+    if not switched and st.get("split"):      # V2.2：換多頭第二天，賣掉剩下的抓底股
+        sp = [c for c in st.pop("split") if c in pos and c not in sells]
+        sells += sp
+        for c in sp: why[c] = "三燈兩盞，抓底股換多頭（第二天）"
     for c, p in pos.items():
         x = close.get(c)
         if p["kind"] == "多頭" and x == x and x is not None:
@@ -157,13 +234,28 @@ def decide(st, day, close, ma60, act, g, taiex, bear, candA, candM):
     if bear:
         room = 0
     st["peak"] = max(st["peak"], val)
+    braked = False
     if BRAKE and val < st["peak"] * (1 - BRAKE):
         if g < 3:
             br = [c for c, p in pos.items() if p["kind"] == "多頭" and c not in sells]
-            sells += br; room = 0
+            sells += br; room = 0; braked = True
             for c in br: why[c] = "帳戶回落20%煞車"
         else:
             st["peak"] = val
     if room > 0:
         buys = [dict(code=c, kind="多頭") for c in candM() if c not in pos][:room + 10]
+    if g >= 2 and not bear and not braked:          # V2.2 多頭補單
+        for c, p in pos.items():
+            if p.get("tgt") and p["kind"] == "多頭" and c not in sells:
+                _topup(c, p, topup)
     return fin()
+
+
+def _topup(c, p, topup):
+    """沒買滿的部位：還在 TOPUP_DAYS 天內、離目標還差 5% 以上，就排明天開盤補單。"""
+    p["tday"] = p.get("tday", 0) + 1
+    rem = p["tgt"] - p["sh"] * p["epx"]
+    if p["tday"] > TOPUP_DAYS or rem <= p["tgt"] * 0.05:
+        p["tgt"] = None
+        return
+    topup.append(dict(code=c, amt=rem))
