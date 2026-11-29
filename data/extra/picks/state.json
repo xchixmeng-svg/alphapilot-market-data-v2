@@ -10,7 +10,8 @@
   "buys": [],
   "sellall": false,
   "day": "2026-11-27",
-  "px": {}
+  "px": {},
+  "liq": {}
  },
  "why": {},
  "last_date": "2026-11-27",
