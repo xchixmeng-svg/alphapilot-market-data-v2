@@ -1,31 +1,31 @@
 {
  "date": "20261130",
- "run_at": "2026-11-30T17:37:47+08:00",
+ "run_at": "2026-11-30T17:55:09+08:00",
  "items": {
   "公告": {
    "ok": true,
    "rows": 9,
-   "sec": 3.4
+   "sec": 2.9
   },
   "估值": {
    "ok": true,
    "rows": 1983,
-   "sec": 1.3
+   "sec": 8.0
   },
   "股數": {
    "ok": true,
    "rows": 1991,
-   "sec": 32.6
+   "sec": 7.3
   },
   "月營收": {
    "ok": true,
    "rows": 1989,
-   "sec": 6.6
+   "sec": 2.4
   },
   "除權息": {
-   "ok": false,
-   "error": "TimeoutError: The read operation timed out",
-   "trace": "^^^^\n  File \"/home/runner/work/alphapilot-market-data-v2/alphapilot-market-data-v2/scripts/apfetch/fetch_corp.py\", line 106, in update\n    new = fetch_twse(start, end)\n          ^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/runner/work/alphapilot-market-data-v2/alphapilot-market-data-v2/scripts/apfetch/fetch_corp.py\", line 46, in fetch_twse\n    js = json.loads(r.read().decode(\"utf-8\"))\n                    ^^^^^^^^\n  File \"/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/http/client.py\", line 488, in read\n    return self._read_chunked(amt)\n           ^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/http/client.py\", line 627, in _read_chunked\n    value.append(self._safe_read(chunk_left))\n                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/http/client.py\", line 667, in _safe_read\n    data = self.fp.read(cursize)\n           ^^^^^^^^^^^^^^^^^^^^^\n  File \"/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/socket.py\", line 720, in readinto\n    return self._sock.recv_into(b)\n           ^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/ssl.py\", line 1264, in recv_into\n    return self.read(nbytes, buffer)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/ssl.py\", line 1116, in read\n    return self._sslobj.read(len, buffer)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\nTimeoutError: The read operation timed out\n"
+   "ok": true,
+   "rows": 946,
+   "sec": 1.5
   },
   "產業分類": {
    "ok": true,
@@ -35,7 +35,7 @@
   "集保": {
    "ok": true,
    "rows": "20261127 已存在",
-   "sec": 2.1
+   "sec": 2.2
   }
  }
 }
