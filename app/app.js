@@ -39,7 +39,7 @@ async function headerState() {
 }
 
 /* ---------- 路由：#/<頁>/<參數> ---------- */
-const PAGES = { radar, today, mine, find, stock, ind: industryPage, sys, bt };
+const PAGES = { radar, today, opp, mine, find, stock, ind: industryPage, sys, bt };
 let lastHash = "";
 async function route() {
   let [p, ...rest] = (location.hash.slice(2) || "").split("/");
@@ -156,6 +156,33 @@ async function today(v) {
     ${P.text ? det("pt", "推播全文", lines(P.text), false) : `<div class="note warn" style="margin-top:12px">選股程式還沒產生今天的結果（每個交易日晚上執行）。</div>`}
     ${det("rule", "V2.2 規則（2026-11-29 起）", lines(RULES), false)}`;
 }
+/* =====================================================================================
+   機會股（2026-12-01）：V2.2 篩出來的股票單獨列出＋三個有回測依據的標記；只幫忙挑股，不改買賣規則
+   ===================================================================================== */
+async function opp(v) {
+  const O = await get("opportunity.json");
+  const tagH = t => `<span style="display:inline-block;margin:4px 6px 0 0;padding:2px 8px;border-radius:10px;font-size:13px;border:1px solid var(--line);${t.k === "bad" ? "color:var(--mute)" : ""}">${esc(t.t)}</span>`;
+  const row = x => `<div class="li tap" ${go(`#/stock/${x.code}`)}><div class="main"><div class="nm">${esc(x.code)} ${esc(x.name)}<span class="sub" style="margin-left:6px">${esc(x.ind || "")}</span></div>
+      <div class="why">離一年高點 ${pc(x.toh)}・營收年增 ${x.yoy == null ? "—" : sg(x.yoy) + "%"}・60 日 ${pc(x.ret60)}</div>
+      <div>${x.tags.length ? x.tags.map(tagH).join("") : `<span class="sub">沒有特別標記</span>`}</div></div>
+      <div class="rt"><b class="num">${n2(x.close)}</b></div><span class="chev">›</span></div>`;
+  const list = (a, empty) => a.length ? `<div class="list">${a.map(row).join("")}</div>` : `<div class="note empty">${empty}</div>`;
+  const bull = O.mode === "in" || O.mode === "bull";
+  const head = `<div class="card"><div class="sub">${md(O.date)} 收盤・集保資料 ${md(O.tdcc_date)}</div>
+     <div style="font-size:18px;font-weight:700;margin-top:4px">${bull ? "多頭選股中：下面是今天的 V2.2 候選股" : "系統空手：先看準備名單，三燈一亮就從這裡挑"}</div>
+     <div class="sub" style="margin-top:6px">回場三燈 ${O.green ?? "—"}／3・大盤近 20 天 ${pc(O.taiex_20d)}</div>
+     <div class="sub" style="margin-top:6px">${esc(O.note)}</div></div>`;
+  v.innerHTML = `<h1>機會股</h1>${head}
+    <h2>V2.2 候選股（今天符合買進條件）</h2>${list(O.candidates || [], bull ? "今天沒有候選股" : "系統空手，今天沒有候選股")}
+    <h2>準備名單（營收年增 > 20%、離一年高點 10% 以內）</h2>${list(O.prepare || [], "目前沒有")}
+    ${det("oppwhy", "標記怎麼來的", lines(OPP_WHY), false)}`;
+}
+const OPP_WHY = `🟡 族群 N 檔一起創新高：同產業近 5 天也有 3 檔以上創一年新高。V2.2 賺超過 100% 的 22 筆裡，91% 進場時是這樣。
+⛔ 籌碼渙散：集保股東人數 12 週增加超過 5%，或 400 張以上大戶 4 週減少超過 0.5 個百分點。創新高的股票遇到這種，之後 20 天比較差（2026 年 1～5 月、6～10 月兩段一致）。
+⛔ 大盤和產業都在跌：加權指數近 20 天下跌，而且這檔的產業近 20 天中位數也下跌。2008～2025 年這種時候創新高的股票，將近一半一買就跌。
+排序：沒有 ⛔ 的排前面；同樣的，族群檔數多的排前面；再依 60 日漲幅（候選股）或離高點遠近（準備名單）。
+這些標記只幫你挑股和排順序，不改 V2.2 的買賣規則。`;
+
 const RULES = `【燈號】大盤 3 燈（錢、人、價）；出場燈亮就全部出場。
 【抓底】6 盞全亮才進場：台幣守住、恐慌過、VIX ≥25、融資或法人燈、切割線、底價區。急跌型（一年高點後 35 天內跌超過 12%）不用等底價區。
 【抓底買法】離 250 日高點最深的 10 檔（20 日均成交值 ≥ 3,000 萬、上市 ≥ 120 天），漲 50% 停利；大盤跌破抓底日 × 0.8 全部停損。
