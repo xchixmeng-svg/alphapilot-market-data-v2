@@ -248,6 +248,21 @@ async function find(v) {
   q.oninput = run; run();
   if (!q.value) q.focus();
 }
+// 點 K 線：顯示當天 日期／開／高／低／收／漲跌（手指按住左右滑也可以）
+const KDATA = {}; let KID = 0;
+function kPick(e) {
+  const sv = e.target.closest && e.target.closest("svg.chart[data-k]"); if (!sv) return;
+  const K = KDATA[sv.dataset.k]; if (!K) return;
+  const r = sv.getBoundingClientRect(), px = ((e.clientX - r.left) / r.width) * K.W;
+  const i = Math.max(0, Math.min(K.N - 1, Math.floor(px / K.cw))), { o, h, l, c, t } = K.b;
+  const fd = d => { d = String(d || "").replace(/-/g, ""); return d.length >= 8 ? `${d.slice(0, 4)}/${d.slice(4, 6)}/${d.slice(6, 8)}` : "—"; };
+  const prev = i > 0 ? c[i - 1] : null, ch = prev ? c[i] / prev - 1 : null, x = i * K.cw + K.cw / 2;
+  const ln = sv.querySelector(".kx"); if (ln) { ln.setAttribute("x1", x); ln.setAttribute("x2", x); }
+  const box = document.getElementById(sv.dataset.k + "i");
+  if (box) box.innerHTML = `<b>${fd(t[i])}</b>　開 ${n2(o[i])}　高 ${n2(h[i])}　低 ${n2(l[i])}　收 <b>${n2(c[i])}</b>　${ch == null ? "" : `<span class="${cls(ch)}">${pc(ch, 2)}</span>`}`;
+}
+document.addEventListener("pointerdown", kPick);
+document.addEventListener("pointermove", e => { if (e.buttons || e.pointerType === "touch") kPick(e); });
 function chartBars(b) {
   if (!b || !b.c || b.c.length < 2) return `<div class="empty">沒有走勢資料</div>`;
   const N = b.c.length, { o, h, l, c, t, ma20, ma60 } = b;
@@ -259,8 +274,9 @@ function chartBars(b) {
     g += `<line x1="${x}" x2="${x}" y1="${y(h[i])}" y2="${y(l[i])}" stroke="var(--mute)" stroke-width="1.2"/><rect x="${x - cw * .34}" y="${top}" width="${cw * .68}" height="${hh}" fill="${up ? "var(--bg)" : "var(--mute)"}" stroke="var(--text)" stroke-width="1"/>`;
   }
   const poly = (arr, col, dash) => { const p = (arr || []).map((v, i) => v == null ? null : `${i * cw + cw / 2},${y(v)}`).filter(Boolean); return p.length > 1 ? `<polyline points="${p.join(" ")}" fill="none" stroke="${col}" stroke-width="2" ${dash ? 'stroke-dasharray="6 4"' : ""}/>` : ""; };
-  return `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="日 K 線">${g}${poly(ma20, "#C9A86A")}${poly(ma60, "#8BB8FF", 1)}
-    <text x="${W - P + 6}" y="26">${n2(hi)}</text><text x="${W - P + 6}" y="${H - 22}">${n2(lo)}</text></svg>
+  const id = "k" + (++KID); KDATA[id] = { b, N, cw, W, P, H, y };
+  return `<div class="kinfo" id="${id}i">點 K 線看當天開高低收</div><svg class="chart" data-k="${id}" viewBox="0 0 ${W} ${H}" role="img" aria-label="日 K 線" style="touch-action:pan-y">${g}${poly(ma20, "#C9A86A")}${poly(ma60, "#8BB8FF", 1)}
+    <text x="${W - P + 6}" y="26">${n2(hi)}</text><text x="${W - P + 6}" y="${H - 22}">${n2(lo)}</text><line class="kx" x1="-9" x2="-9" y1="0" y2="${H - 30}" stroke="var(--text)" stroke-width="1" stroke-dasharray="3 3"/></svg>
     <div class="meta">${md(t[0])}～${md(t[N - 1])} 日線　空心＝收漲、實心＝收跌　<span style="color:#C9A86A">— 月線</span>　<span style="color:#8BB8FF">- - 季線</span></div>`;
 }
 const lots = x => x == null ? "—" : `<span class="${cls(x)}">${sg(Math.round(x / 1000))}</span> 張`;
