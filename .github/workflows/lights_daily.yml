@@ -63,6 +63,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           python -u scripts/site_data.py
+          python -u scripts/opportunity_page.py || echo "機會股頁失敗（不影響其他資料）"
           git add -f data/extra/picks/industry_stages.json 2>/dev/null && ! git diff --cached --quiet && \
             git commit -qm "data: industry stages" && for i in 1 2 3; do git pull --rebase -q && git push -q && break; sleep 5; done
           cd site_out && git init -q -b site-data && git add -A && \
