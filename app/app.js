@@ -262,6 +262,9 @@ function kPick(e) {
   if (box) box.innerHTML = `<b>${fd(t[i])}</b>　開 ${n2(o[i])}　高 ${n2(h[i])}　低 ${n2(l[i])}　收 <b>${n2(c[i])}</b>　${ch == null ? "" : `<span class="${cls(ch)}">${pc(ch, 2)}</span>`}`;
 }
 document.addEventListener("pointerdown", kPick);
+// 不讓手機兩指放大／連點放大
+for (const ev of ["gesturestart", "gesturechange"]) document.addEventListener(ev, e => e.preventDefault(), { passive: false });
+document.addEventListener("contextmenu", e => { if (e.target.closest && e.target.closest("svg.chart")) e.preventDefault(); });
 document.addEventListener("pointermove", e => { if (e.buttons || e.pointerType === "touch") kPick(e); });
 function chartBars(b) {
   if (!b || !b.c || b.c.length < 2) return `<div class="empty">沒有走勢資料</div>`;

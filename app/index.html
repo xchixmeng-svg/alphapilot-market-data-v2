@@ -2,7 +2,7 @@
 <html lang="zh-Hant">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <meta name="theme-color" content="#101318">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
@@ -26,7 +26,11 @@
   -webkit-text-size-adjust:100%;
 }
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
-html,body{overflow-x:hidden}
+html,body{overflow-x:hidden;touch-action:manipulation;-webkit-text-size-adjust:100%}
+/* 不讓手機長按框字、跳出拷貝選單（輸入框除外） */
+body{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent}
+input,textarea{-webkit-user-select:text;user-select:text;font-size:16px}
+.chart{touch-action:pan-y}
 html,body{margin:0;background:var(--bg);color:var(--text);font-size:17px;line-height:1.5}
 body{padding-top:calc(var(--hdr) + var(--st));padding-bottom:calc(var(--nav) + var(--sb) + 16px)}
 .num{font-variant-numeric:tabular-nums;letter-spacing:-.01em}
