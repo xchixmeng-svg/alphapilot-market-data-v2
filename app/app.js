@@ -282,6 +282,195 @@ function chartBars(b) {
     <text x="${W - P + 6}" y="26">${n2(hi)}</text><text x="${W - P + 6}" y="${H - 22}">${n2(lo)}</text><line class="kx" x1="-9" x2="-9" y1="0" y2="${H - 30}" stroke="var(--text)" stroke-width="1" stroke-dasharray="3 3"/></svg>
     <div class="meta">${md(t[0])}～${md(t[N - 1])} 日線　空心＝收漲、實心＝收跌　<span style="color:#C9A86A">— 月線</span>　<span style="color:#8BB8FF">- - 季線</span></div>`;
 }
+// ===== 個股 K 線（照籌碼K線：日/週/月、MA5/10/20/60、最高最低標、量／法人／大戶／資券副圖；點＝十字線，拖＝往回看，兩指＝縮放） =====
+const KC = { up: "#F2474B", dn: "#2DBE60", flat: "#C8CDD3", sig: "#F5C518", ma: [[5, "#5B8DEF"], [10, "#4FD1B5"], [20, "#F5A623"], [60, "#C07CF0"]] };
+const KSUB = [["vol", "成交量"], ["inst", "法人"], ["big", "大戶"], ["mrg", "資券"]];
+let KS = null;
+const kWeek = t => { const d = new Date(+t.slice(0, 4), +t.slice(4, 6) - 1, +t.slice(6, 8)); d.setDate(d.getDate() - ((d.getDay() + 6) % 7)); return d.getFullYear() * 10000 + (d.getMonth() + 1) * 100 + d.getDate(); };
+function kAgg(k, mode) {
+  const N = k.t.length, sig = new Set(k.sig || []);
+  const A = { t: [], o: [], h: [], l: [], c: [], v: [], fi: [], it: [], dl: [], mb: [], sb: [], sig: [] };
+  const key = i => mode === "d" ? i : mode === "w" ? kWeek(k.t[i]) : k.t[i].slice(0, 6);
+  const add = (a, b) => a == null ? b : b == null ? a : a + b;
+  let last = null;
+  for (let i = 0; i < N; i++) {
+    const kk = key(i), j = A.t.length - 1;
+    if (kk !== last || j < 0) {
+      A.t.push(k.t[i]); A.o.push(k.o[i]); A.h.push(k.h[i]); A.l.push(k.l[i]); A.c.push(k.c[i]); A.v.push(k.v ? k.v[i] : null);
+      for (const f of ["fi", "it", "dl", "mb", "sb"]) A[f].push(k[f] ? k[f][i] : null);
+      A.sig.push(sig.has(i)); last = kk;
+    } else {
+      A.t[j] = k.t[i]; A.h[j] = Math.max(A.h[j], k.h[i]); A.l[j] = Math.min(A.l[j], k.l[i]); A.c[j] = k.c[i];
+      A.v[j] = add(A.v[j], k.v ? k.v[i] : null);
+      for (const f of ["fi", "it", "dl"]) A[f][j] = add(A[f][j], k[f] ? k[f][i] : null);
+      for (const f of ["mb", "sb"]) if (k[f] && k[f][i] != null) A[f][j] = k[f][i];
+      A.sig[j] = A.sig[j] || sig.has(i);
+    }
+  }
+  A.ma = KC.ma.map(([p]) => A.c.map((_, i) => { if (i < p - 1) return null; let s = 0; for (let q = i - p + 1; q <= i; q++) s += A.c[q]; return s / p; }));
+  A.big = k.big || [];
+  return A;
+}
+function kNice(lo, hi, n) {
+  const span = hi - lo || 1, raw = span / n, p = Math.pow(10, Math.floor(Math.log10(raw))), m = raw / p;
+  const st = (m < 1.5 ? 1 : m < 3 ? 2 : m < 7 ? 5 : 10) * p, out = [];
+  for (let v = Math.ceil(lo / st) * st; v <= hi + 1e-9; v += st) out.push(+v.toFixed(6));
+  return out;
+}
+const kCol = (A, i) => A.c[i] > A.o[i] ? KC.up : A.c[i] < A.o[i] ? KC.dn : KC.flat;
+const kChgCol = x => x > 0 ? KC.up : x < 0 ? KC.dn : "var(--text)";
+const kLot = x => x == null ? "—" : `${x > 0 ? "+" : x < 0 ? "−" : ""}${Math.abs(x).toLocaleString("zh-TW")}`;
+function kChart(S) {
+  const k = S.k;
+  if (!k || !k.t || k.t.length < 2) return chartBars(S.bars);
+  KS = { k, mode: "d", sub: KS && KS.sub || "vol", A: null, n: 70, end: 0, sel: null, otc: !k.mb };
+  kMode("d", true);
+  return `<div class="kw">
+    <div class="ktop"><div class="kseg">${[["d", "日"], ["w", "週"], ["m", "月"]].map(([m, l]) => `<button data-km="${m}" aria-pressed="${m === "d"}">${l}</button>`).join("")}</div>
+      <span class="khint">點看當天・拖動・兩指縮放</span></div>
+    <div class="kinfo2" id="kInfo"></div><div class="kma" id="kMa"></div>
+    <div class="kpad" id="kPad"><svg id="kMain" class="ksvg"></svg><div class="ksub" id="kSubH"></div><svg id="kSub" class="ksvg"></svg></div>
+    <div class="ktabs">${KSUB.map(([s, l]) => `<button data-ks="${s}" aria-pressed="${s === KS.sub}">${l}</button>`).join("")}</div></div>`;
+}
+function kMode(m, quiet) {
+  KS.mode = m; KS.A = kAgg(KS.k, m); const L = KS.A.t.length;
+  KS.n = Math.min(L, m === "d" ? 70 : m === "w" ? 52 : 24); KS.end = L; KS.sel = null;
+  if (!quiet) { document.querySelectorAll("[data-km]").forEach(b => b.setAttribute("aria-pressed", b.dataset.km === m)); kDraw(); }
+}
+function kDraw() {
+  const pad = document.getElementById("kPad"); if (!pad || !KS) return;
+  const A = KS.A, W = Math.max(280, pad.clientWidth), RW = 46, PW = W - RW, MH = 270, SH = 96;
+  const e = KS.end, s = Math.max(0, e - KS.n), n = e - s, cw = PW / n;
+  KS.geo = { s, e, cw, PW };
+  const X = i => (i - s) * cw + cw / 2;
+  // 主圖範圍：K 棒＋均線
+  let hi = -Infinity, lo = Infinity, hiI = s, loI = s;
+  for (let i = s; i < e; i++) { if (A.h[i] > hi) { hi = A.h[i]; hiI = i; } if (A.l[i] < lo) { lo = A.l[i]; loI = i; } }
+  let yh = hi, yl = lo;
+  for (const m of A.ma) for (let i = s; i < e; i++) if (m[i] != null) { yh = Math.max(yh, m[i]); yl = Math.min(yl, m[i]); }
+  const padv = (yh - yl) * 0.08 || yh * 0.02; yh += padv; yl -= padv * 1.6;
+  const top = 14, bot = MH - 22, Y = v => top + (yh - v) / (yh - yl) * (bot - top);
+  let g = "";
+  for (const v of kNice(yl, yh, 4)) { const y = Y(v); if (y < top - 2 || y > bot) continue; g += `<line x1="0" x2="${PW}" y1="${y}" y2="${y}" class="kgrid"/><text x="${PW + 4}" y="${y + 4}" class="kax">${n2(v)}</text>`; }
+  // 月份／年份分隔
+  let lastLab = -99;
+  for (let i = s + 1; i < e; i++) {
+    const a = A.t[i - 1], b = A.t[i], chg = KS.mode === "m" ? a.slice(0, 4) !== b.slice(0, 4) : a.slice(4, 6) !== b.slice(4, 6);
+    if (!chg) continue;
+    const x = X(i) - cw / 2; g += `<line x1="${x}" x2="${x}" y1="${top}" y2="${bot}" class="kgrid"/>`;
+    if (x - lastLab > 34) { g += `<text x="${x}" y="${MH - 6}" class="kax" text-anchor="middle">${KS.mode === "m" ? b.slice(0, 4) : +b.slice(4, 6)}</text>`; lastLab = x; }
+  }
+  // K 棒
+  const bw = Math.max(1, cw * 0.68);
+  for (let i = s; i < e; i++) {
+    const x = X(i), col = kCol(A, i), yo = Y(A.o[i]), yc = Y(A.c[i]);
+    g += `<line x1="${x}" x2="${x}" y1="${Y(A.h[i])}" y2="${Y(A.l[i])}" stroke="${col}" stroke-width="1"/>`;
+    g += A.o[i] === A.c[i] ? `<line x1="${x - bw / 2}" x2="${x + bw / 2}" y1="${yc}" y2="${yc}" stroke="${col}" stroke-width="1.2"/>`
+      : `<rect x="${x - bw / 2}" y="${Math.min(yo, yc)}" width="${bw}" height="${Math.max(1, Math.abs(yo - yc))}" fill="${col}"/>`;
+    if (A.sig[i]) g += `<path d="M${x} ${bot - 9}l5 8h-10z" fill="${KC.sig}"/>`;
+  }
+  A.ma.forEach((m, j) => { const p = []; for (let i = s; i < e; i++) if (m[i] != null) p.push(`${X(i).toFixed(1)},${Y(m[i]).toFixed(1)}`); if (p.length > 1) g += `<polyline points="${p.join(" ")}" fill="none" stroke="${KC.ma[j][1]}" stroke-width="1.3"/>`; });
+  // 最高／最低
+  const lab = (i, v, col, yy) => { const left = X(i) < PW / 2; return `<text x="${left ? X(i) + 4 : X(i) - 4}" y="${yy}" fill="${col}" class="khl" text-anchor="${left ? "start" : "end"}">${left ? "←" : ""}${n2(v)}${left ? "" : "→"}</text>`; };
+  g += lab(hiI, hi, KC.up, Y(hi) + 4) + lab(loI, lo, KC.dn, Y(lo) + 12);
+  // 十字線
+  const sel = KS.sel;
+  if (sel != null && sel >= s && sel < e) {
+    const x = X(sel), y = Y(A.c[sel]);
+    g += `<line x1="${x}" x2="${x}" y1="${top}" y2="${bot}" class="kx2"/><line x1="0" x2="${PW}" y1="${y}" y2="${y}" class="kx2"/>
+      <rect x="${PW + 1}" y="${y - 10}" width="${RW - 2}" height="20" rx="3" fill="var(--text)"/><text x="${PW + 4}" y="${y + 4}" class="kax" fill="var(--bg)" style="fill:var(--bg)">${n2(A.c[sel])}</text>`;
+  }
+  const main = document.getElementById("kMain"); main.setAttribute("viewBox", `0 0 ${W} ${MH}`); main.setAttribute("height", MH); main.innerHTML = g;
+  // 資訊列
+  const i = sel != null ? sel : e - 1, pv = i > 0 ? A.c[i - 1] : null, ch = pv ? A.c[i] - pv : null;
+  const fd = t => `${t.slice(0, 4)}/${t.slice(4, 6)}/${t.slice(6, 8)}`;
+  const cc = kChgCol(ch);
+  document.getElementById("kInfo").innerHTML = `<span class="kd">${fd(A.t[i])}</span> 開 ${n2(A.o[i])} 高 ${n2(A.h[i])} 低 ${n2(A.l[i])} 收 <b style="color:${cc}">${n2(A.c[i])}</b> <span style="color:${cc}">${ch == null ? "" : `${ch > 0 ? "▲" : ch < 0 ? "▼" : ""}${n2(Math.abs(ch))} (${pc(ch / pv, 2)})`}</span>`;
+  document.getElementById("kMa").innerHTML = KC.ma.map(([p, col], j) => `<span style="color:${col}">MA${p} ${n2(A.ma[j][i] == null ? null : +A.ma[j][i].toFixed(2))}</span>`).join("");
+  kDrawSub(W, PW, RW, SH, s, e, cw, X, i);
+}
+function kBigAt(A, t) { let v = null; for (const [d, p] of A.big) { if (d <= t) v = p; else break; } return v; }
+function kDrawSub(W, PW, RW, SH, s, e, cw, X, i) {
+  const A = KS.A, sub = KS.sub, top = 6, bot = SH - 4; let g = "", head = "";
+  const bw = Math.max(1, cw * 0.68);
+  const bars = (vals, colf) => {
+    let mx = 0, mn = 0; for (let q = s; q < e; q++) if (vals[q] != null) { mx = Math.max(mx, vals[q]); mn = Math.min(mn, vals[q]); }
+    const span = mx - mn || 1, Y = v => top + (mx - v) / span * (bot - top), y0 = Y(0);
+    for (let q = s; q < e; q++) { const v = vals[q]; if (v == null) continue; const y = Y(v); g += `<rect x="${X(q) - bw / 2}" y="${Math.min(y, y0)}" width="${bw}" height="${Math.max(1, Math.abs(y - y0))}" fill="${colf(q, v)}"/>`; }
+    if (mn < 0) g += `<line x1="0" x2="${PW}" y1="${y0}" y2="${y0}" class="kgrid"/>`;
+    g += `<text x="${PW + 4}" y="${top + 10}" class="kax">${kShort(mx)}</text>` + (mn < 0 ? `<text x="${PW + 4}" y="${bot}" class="kax">${kShort(mn)}</text>` : "");
+  };
+  if (sub === "vol") {
+    bars(A.v, q => kCol(A, q)); head = `成交量 <b>${n0(A.v[i])}</b> 張`;
+  } else if (sub === "inst") {
+    const tot = A.t.map((_, q) => A.fi[q] == null && A.it[q] == null && A.dl[q] == null ? null : (A.fi[q] || 0) + (A.it[q] || 0) + (A.dl[q] || 0));
+    bars(tot, (q, v) => v >= 0 ? KC.up : KC.dn);
+    const sp = (l, x) => `${l} <b style="color:${kChgCol(x)}">${kLot(x)}</b>`;
+    head = `${sp("外資", A.fi[i])}　${sp("投信", A.it[i])}　${sp("自營", A.dl[i])}　${sp("合計", tot[i])} 張`;
+  } else if (sub === "big") {
+    const vals = A.t.map(t => kBigAt(A, t)); let mx = -Infinity, mn = Infinity;
+    for (let q = s; q < e; q++) if (vals[q] != null) { mx = Math.max(mx, vals[q]); mn = Math.min(mn, vals[q]); }
+    if (mx > -Infinity) {
+      const pd = (mx - mn) * 0.15 || 0.5, Y = v => top + (mx + pd - v) / (mx - mn + 2 * pd) * (bot - top), p = [];
+      for (let q = s; q < e; q++) if (vals[q] != null) p.push(`${X(q).toFixed(1)},${Y(vals[q]).toFixed(1)}`);
+      g += `<polyline points="${p.join(" ")}" fill="none" stroke="#5B8DEF" stroke-width="1.6"/><text x="${PW + 4}" y="${top + 10}" class="kax">${mx.toFixed(1)}%</text><text x="${PW + 4}" y="${bot}" class="kax">${mn.toFixed(1)}%</text>`;
+    }
+    const v = vals[i], j = A.t.indexOf(A.t[i]); let w4 = null;
+    { const t = A.t[i], arr = A.big.filter(([d]) => d <= t); if (arr.length > 4) w4 = arr.at(-1)[1] - arr.at(-5)[1]; }
+    head = v == null ? "400 張以上大戶：沒有資料（集保只有近一年）" : `400 張以上大戶 <b>${v.toFixed(2)}%</b>　4 週 <b style="color:${kChgCol(w4)}">${w4 == null ? "—" : (w4 >= 0 ? "+" : "−") + Math.abs(w4).toFixed(2)}</b> 個百分點`;
+  } else {
+    if (KS.otc) { head = "資券：目前只有上市股票的資料"; }
+    else {
+      bars(A.mb, () => "#F5A623");
+      let mx = 0; for (let q = s; q < e; q++) if (A.sb[q] != null) mx = Math.max(mx, A.sb[q]);
+      const p = []; for (let q = s; q < e; q++) if (A.sb[q] != null) p.push(`${X(q).toFixed(1)},${(top + (1 - A.sb[q] / (mx || 1)) * (bot - top)).toFixed(1)}`);
+      if (p.length > 1) g += `<polyline points="${p.join(" ")}" fill="none" stroke="#5B8DEF" stroke-width="1.4"/>`;
+      head = `<span style="color:#F5A623">融資餘額 <b>${n0(A.mb[i])}</b></span>　<span style="color:#5B8DEF">融券餘額 <b>${n0(A.sb[i])}</b></span> 張`;
+    }
+  }
+  if (KS.sel != null && KS.sel >= s && KS.sel < e) g += `<line x1="${X(KS.sel)}" x2="${X(KS.sel)}" y1="0" y2="${SH}" class="kx2"/>`;
+  const el = document.getElementById("kSub"); el.setAttribute("viewBox", `0 0 ${W} ${SH}`); el.setAttribute("height", SH); el.innerHTML = g;
+  document.getElementById("kSubH").innerHTML = head;
+}
+const kShort = x => { const a = Math.abs(x); return a >= 1e4 ? (x / 1e4).toFixed(1) + "萬" : a >= 1e3 ? (x / 1e3).toFixed(1) + "K" : Math.round(x) + ""; };
+// 觸控：點＝十字線（再點一次收起）、單指拖＝往回看（十字線開著時是移動十字線）、兩指＝縮放
+(() => {
+  const P = new Map(); let st = null;
+  const idx = x => { const r = document.getElementById("kPad").getBoundingClientRect(), G = KS.geo; return Math.max(G.s, Math.min(G.e - 1, G.s + Math.floor((x - r.left) / G.cw))); };
+  document.addEventListener("pointerdown", e => {
+    const pad = e.target.closest && e.target.closest("#kPad"); if (!pad || !KS) return;
+    P.set(e.pointerId, e.clientX); try { pad.setPointerCapture(e.pointerId); } catch (_) {}
+    if (P.size === 1) st = { x0: e.clientX, y0: e.clientY, end0: KS.end, moved: false };
+    if (P.size === 2) { const xs = [...P.values()]; st = { pinch: Math.abs(xs[0] - xs[1]) || 1, n0: KS.n, moved: true }; }
+  });
+  document.addEventListener("pointermove", e => {
+    if (!st || !P.has(e.pointerId) || !KS) return;
+    P.set(e.pointerId, e.clientX);
+    const L = KS.A.t.length;
+    if (st.pinch && P.size >= 2) {
+      const xs = [...P.values()], d = Math.abs(xs[0] - xs[1]) || 1;
+      KS.n = Math.max(15, Math.min(L, Math.round(st.n0 * st.pinch / d))); KS.end = Math.max(KS.n, KS.end); kDraw(); return;
+    }
+    const dx = e.clientX - st.x0;
+    if (!st.moved && Math.abs(dx) > 8 && Math.abs(dx) > Math.abs(e.clientY - st.y0)) st.moved = true;
+    if (!st.moved) return;
+    if (KS.sel != null) KS.sel = idx(e.clientX);
+    else KS.end = Math.max(KS.n, Math.min(L, st.end0 - Math.round(dx / KS.geo.cw)));
+    kDraw();
+  });
+  const up = e => {
+    if (!P.has(e.pointerId)) return; P.delete(e.pointerId);
+    if (st && !st.moved && !st.pinch && e.type === "pointerup" && KS) { const i = idx(e.clientX); KS.sel = KS.sel == null ? i : (KS.sel === i ? null : i); kDraw(); }
+    if (!P.size) st = null;
+  };
+  document.addEventListener("pointerup", up); document.addEventListener("pointercancel", up);
+  document.addEventListener("click", e => {
+    const m = e.target.closest && e.target.closest("[data-km]"); if (m && KS) { kMode(m.dataset.km); return; }
+    const t = e.target.closest && e.target.closest("[data-ks]");
+    if (t && KS) { KS.sub = t.dataset.ks; document.querySelectorAll("[data-ks]").forEach(b => b.setAttribute("aria-pressed", b.dataset.ks === KS.sub)); kDraw(); }
+  });
+  window.addEventListener("resize", () => KS && document.getElementById("kPad") && kDraw());
+})();
 const lots = x => x == null ? "—" : `<span class="${cls(x)}">${sg(Math.round(x / 1000))}</span> 張`;
 function instTable(b) {
   if (!b) return `<div class="sub">沒有法人資料</div>`;
@@ -339,7 +528,8 @@ async function stock(v, code) {
     <dl class="kv num" style="margin-top:8px"><dt>月線／季線</dt><dd>${n2((b.ma20 || []).at(-1))}／${n2((b.ma60 || []).at(-1))}</dd><dt>最新月營收年增</dt><dd>${S.rev_yoy == null ? "—" : sg(S.rev_yoy) + "%"}</dd></dl></div>
     <h2>個股健檢</h2><div class="card">${health(S, H, V)}</div>
     <h2>V2.2 多頭買進條件（以今天收盤看）</h2><div class="card">${chk(S)}</div>
-    <div class="card">${chartBars(b)}</div><h2>法人買賣超</h2><div class="card">${instTable(S.inst)}</div>`;
+    <div class="card kcard">${kChart(S)}</div><h2>法人買賣超</h2><div class="card">${instTable(S.inst)}</div>`;
+  if (S.k) requestAnimationFrame(kDraw);
 }
 
 async function bt(v) {

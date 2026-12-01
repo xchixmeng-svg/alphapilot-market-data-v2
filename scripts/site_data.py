@@ -6,6 +6,7 @@
   market/flows.json    三大法人（今日／5 日／20 日／連續）＋各產業資金、占比、階段（原 App 的資金動態，規則照 ap/flows.py、ap/opportunity.py）
   search/index.json    全台股代號、名稱、產業
   stocks/<代號>.json   個股 K 線（近 80 日）、法人（股數）、月營收年增、V2 狀態
+                       k：近 300 日 K 線（開高低收、量張）、法人逐日（張）、融資融券（張）、400 張大戶％（週）、V2.2 帶量新高訊號
 法人金額＝個股法人買賣超股數 × 收盤價加總（估算，億元），和原 App 一樣。
 """
 import glob
@@ -223,8 +224,106 @@ def flows(a, day, imap, window=20):
     return out, ins
 
 
+
+# ---------- 個股 K 線（App 個股頁，像籌碼K線那樣：一年日K、量、法人、大戶、資券） ----------
+KN = 300   # 送出天數（前 60 天給均線暖身）
+
+
+def kline_data(day):
+    H = DATA / "history"
+    px = []
+    for y in (2024, 2025):
+        f = H / "2020-2025" / f"ohlcv_{y}.parquet"
+        if f.exists():
+            x = pd.read_parquet(f, columns=["date", "code", "open", "high", "low", "close", "volume"])
+            x["date"] = pd.to_datetime(x.date.astype(str)); px.append(x[x.date >= day - pd.Timedelta(days=560)])
+    bf = H / "ohlcv_2026a.parquet"          # 2026/01～08 補資料（開高低收量＋法人）
+    bfd = None
+    if bf.exists():
+        bfd = pd.read_parquet(bf); bfd["date"] = pd.to_datetime(bfd.date.astype(str)); bfd["code"] = bfd.code.astype(str)
+        px.append(bfd[["date", "code", "open", "high", "low", "close", "volume"]])
+    else:                                    # 還沒補：只有收盤（畫成一字線），不留空白
+        for f in sorted(glob.glob(str(H / "prices_2026" / "*.csv"))):
+            x = pd.read_csv(f, dtype={"stock_id": str}).rename(columns={"trade_date": "date", "stock_id": "code"})
+            x["date"] = pd.to_datetime(x.date)
+            x = x.assign(open=x.close, high=x.close, low=x.close, volume=np.nan)
+            px.append(x[["date", "code", "open", "high", "low", "close", "volume"]])
+    for d in daily_dirs():
+        for m in ("twse", "tpex"):
+            f = d / "normalized" / f"{m}_ohlcv.csv"
+            if f.exists():
+                x = pd.read_csv(f, dtype={"stock_id": str}, encoding="utf-8-sig").rename(columns={"trade_date": "date", "stock_id": "code"})
+                x["date"] = pd.to_datetime(x.date); px.append(x[["date", "code", "open", "high", "low", "close", "volume"]])
+    k = pd.concat(px)
+    k["code"] = k.code.astype(str)
+    k = k[k.code.str.fullmatch(r"\d{4}") & (k.close > 0) & (k.date <= day)]
+    k = k.drop_duplicates(["date", "code"], keep="last").sort_values(["code", "date"]).reset_index(drop=True)
+    for c in ("open", "high", "low"):
+        k[c] = k[c].where(k[c] > 0, k.close)
+    # V2.2 進場核心：收盤創 250 日新高、5 日均量 > 20 日均量 2 倍、20 日均成交值 ≥ 3,000 萬
+    g = k.groupby("code")
+    val = k.close * k.volume
+    k["sig"] = ((k.close >= g.close.transform(lambda x: x.rolling(250, min_periods=120).max()))
+                & (val.groupby(k.code).transform(lambda x: x.rolling(5, min_periods=3).mean()) > 2 * val.groupby(k.code).transform(lambda x: x.rolling(20, min_periods=15).mean()))
+                & (val.groupby(k.code).transform(lambda x: x.rolling(20, min_periods=15).mean()) >= 3e7))
+    k = k.groupby("code").tail(KN)
+    d0 = k.date.min()
+    # 法人逐日（股）
+    ir = []
+    f = H / "2020-2025" / "institutional_2020_2025.parquet"
+    if f.exists():
+        x = pd.read_parquet(f); x["date"] = pd.to_datetime(x.date.astype(str)); ir.append(x[x.date >= d0])
+    if bfd is not None and "foreign_net" in bfd:
+        ir.append(bfd[["date", "code", "foreign_net", "trust_net", "dealer_net"]])
+    li = load_inst([pd.Timestamp(d.name) for d in daily_dirs()])
+    if li is not None:
+        ir.append(li)
+    I = pd.concat(ir)[["date", "code", "foreign_net", "trust_net", "dealer_net"]] if ir else None
+    if I is not None:
+        I["code"] = I.code.astype(str)
+        I = I.drop_duplicates(["date", "code"], keep="last")
+    # 融資融券餘額（張）
+    mr = [pd.read_parquet(f) for f in sorted(glob.glob(str(H / "credit" / "stock_margin_20*.parquet"))) if int(f[-12:-8]) >= d0.year]
+    M = pd.concat(mr) if mr else None
+    if M is not None:
+        M["date"] = pd.to_datetime(M.date.astype(str)); M["code"] = M.code.astype(str); M = M.drop_duplicates(["date", "code"], keep="last")
+    # 400 張以上大戶持股％（集保，每週）
+    tr = []
+    f = DATA / "extra" / "tdcc_history_2025_2026.parquet"
+    if f.exists():
+        x = pd.read_parquet(f).rename(columns={"lvl": "level"}); tr.append(x[["date", "code", "level", "pct"]])
+    for f in sorted(glob.glob(str(DATA / "extra" / "tdcc" / "*.csv.gz"))):
+        tr.append(pd.read_csv(f, dtype={"code": str})[["date", "code", "level", "pct"]])
+    T = None
+    if tr:
+        T = pd.concat(tr); T["code"] = T.code.astype(str); T["date"] = T.date.astype(int)
+        T = T.drop_duplicates(["date", "code", "level"], keep="last")
+        T = T[T.level.between(12, 15)].groupby(["code", "date"]).pct.sum().reset_index()
+    Ig = dict(tuple(I.groupby("code"))) if I is not None else {}
+    Mg = dict(tuple(M.groupby("code"))) if M is not None else {}
+    Tg = dict(tuple(T.groupby("code"))) if T is not None else {}
+    lots = lambda s: [None if v != v else int(round(v / 1000)) for v in s]
+    out = {}
+    for code, x in k.groupby("code"):
+        dd = x.date
+        o = {"t": dd.dt.strftime("%Y%m%d").tolist(), "o": [fnum(v, 2) for v in x.open], "h": [fnum(v, 2) for v in x.high],
+             "l": [fnum(v, 2) for v in x.low], "c": [fnum(v, 2) for v in x.close], "v": lots(x.volume),
+             "sig": [i for i, s in enumerate(x.sig.tolist()) if s]}
+        if code in Ig:
+            y = Ig[code].set_index("date").reindex(dd)
+            o.update({"fi": lots(y.foreign_net), "it": lots(y.trust_net), "dl": lots(y.dealer_net)})
+        if code in Mg:
+            y = Mg[code].set_index("date").reindex(dd)
+            o.update({"mb": [None if v != v else int(v) for v in y.margin_bal], "sb": [None if v != v else int(v) for v in y.short_bal]})
+        if code in Tg:
+            y = Tg[code]
+            o["big"] = [[str(a), round(float(b), 2)] for a, b in zip(y.date, y.pct) if str(a) >= o["t"][0]]
+        out[code] = o
+    return out
+
+
 # ---------- 個股 ----------
-def stocks(a, names, imap, ins, day, yoy, v2codes, yoy_prev):
+def stocks(a, names, imap, ins, day, yoy, v2codes, yoy_prev, K=None):
     a = a[a.date <= day]
     g = a.groupby("code")
     a = a.assign(ma20=g.close.transform(lambda x: x.rolling(20).mean()), ma60=g.close.transform(lambda x: x.rolling(60).mean()))
@@ -254,7 +353,7 @@ def stocks(a, names, imap, ins, day, yoy, v2codes, yoy_prev):
         b = {"t": x.date.dt.strftime("%Y%m%d").tolist(), "o": [fnum(v, 2) for v in x.open], "h": [fnum(v, 2) for v in x.high],
              "l": [fnum(v, 2) for v in x.low], "c": [fnum(v, 2) for v in x.close], "ma20": [fnum(v, 2) for v in x.ma20], "ma60": [fnum(v, 2) for v in x.ma60]}
         w(f"stocks/{code}.json", {"code": code, "name": nm, "industry": ind, "bars": b, "inst": inst.get(code),
-                                  "rev_yoy": fnum(yoy.get(code), 1), "v2": v2codes.get(code),
+                                  "rev_yoy": fnum(yoy.get(code), 1), "v2": v2codes.get(code), "k": (K or {}).get(code),
                                   "chk": {"vs_h250": fnum(x.close.iloc[-1] / x.h250.iloc[-1] - 1), "vol_ratio": fnum(x.v5.iloc[-1] / x.v20.iloc[-1], 2),
                                           "val20": fnum(x.v20.iloc[-1], 0), "ret60": fnum(x.ret60.iloc[-1]),
                                           "vol20": fnum(x.vol20.iloc[-1], 4), "lu4": int(x.lu4.iloc[-1] or 0), "nd": int(x.nd.iloc[-1])},
@@ -374,7 +473,11 @@ def main():
     bt = DATA / "extra" / "picks_backtest_v2.json"
     if bt.exists():
         (OUT / "backtest.json").write_text(bt.read_text())
-    n = stocks(a, names, imap.to_dict(), ins, day, yoy, v2codes, yoy_prev)
+    try:
+        K = kline_data(day)
+    except Exception as e:                    # K 線資料失敗不影響其他
+        print("K 線資料失敗：", e); K = {}
+    n = stocks(a, names, imap.to_dict(), ins, day, yoy, v2codes, yoy_prev, K)
     ht = DATA / "extra" / "health_table.json"
     if ht.exists():
         (OUT / "health.json").write_text(ht.read_text())

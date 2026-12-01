@@ -129,6 +129,26 @@ details>div{padding:0 16px 16px;font-size:16px}
 ul.plain{margin:6px 0;padding-left:20px}ul.plain li{margin:4px 0}
 .tl{position:relative;padding-left:20px}.tl::before{content:"";position:absolute;left:5px;top:8px;bottom:6px;width:1px;background:var(--line2)}
 .tl>div{position:relative;margin:0 0 14px}.tl>div::before{content:"";position:absolute;left:-19px;top:8px;width:9px;height:9px;border-radius:50%;background:var(--faint)}
+.kcard{padding:10px 8px}
+.ktop{display:flex;align-items:center;gap:10px;margin-bottom:6px}
+.kseg{display:flex;border:1px solid var(--line2);border-radius:8px;overflow:hidden}
+.kseg button,.ktabs button{all:unset;cursor:pointer;padding:6px 14px;font-size:15px;color:var(--mute)}
+.kseg button[aria-pressed=true]{background:var(--surf2);color:var(--text);font-weight:650}
+.khint{font-size:12px;color:var(--faint);margin-left:auto;white-space:nowrap}
+.kinfo2{font-size:14px;font-variant-numeric:tabular-nums;color:var(--text);line-height:1.45}
+.kinfo2 .kd{color:var(--mute);margin-right:4px}
+.kma{font-size:12px;display:flex;gap:10px;flex-wrap:wrap;font-variant-numeric:tabular-nums;margin:2px 0 4px}
+.kpad{touch-action:pan-y;-webkit-user-select:none;user-select:none}
+.ksvg{display:block;width:100%}
+.ksvg .kgrid{stroke:rgba(255,255,255,.08);stroke-width:1}
+.ksvg .kax{font-size:11px;fill:var(--mute);font-variant-numeric:tabular-nums}
+.ksvg .khl{font-size:12px;font-weight:650}
+.ksvg .kx2{stroke:var(--text);stroke-width:.8;stroke-dasharray:3 3}
+.ksub{font-size:13px;color:var(--mute);margin:6px 0 2px;font-variant-numeric:tabular-nums}
+.ksub b{color:var(--text)}
+.ktabs{display:flex;border-top:1px solid var(--line);margin-top:6px}
+.ktabs button{flex:1;text-align:center;padding:10px 0}
+.ktabs button[aria-pressed=true]{color:var(--text);font-weight:650;background:var(--surf2);border-radius:6px}
 .chart{width:100%;height:auto;display:block}.kinfo{font-size:14px;color:var(--mute);min-height:22px;margin-bottom:4px;font-variant-numeric:tabular-nums}.kinfo b{color:var(--text)}.chart text{font-size:24px;fill:var(--mute)}
 .search{width:100%;font:inherit;font-size:18px;padding:13px 16px;border-radius:12px;border:1px solid var(--line2);background:var(--surf);color:var(--text);-webkit-appearance:none}
 .search:focus{outline:2px solid var(--stb);outline-offset:1px}
