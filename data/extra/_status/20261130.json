@@ -1,16 +1,16 @@
 {
  "date": "20261130",
- "run_at": "2026-12-01T11:19:53+08:00",
+ "run_at": "2026-12-01T13:51:37+08:00",
  "items": {
   "月營收": {
    "ok": true,
    "rows": 1989,
-   "sec": 7.2
+   "sec": 5.7
   },
   "除權息": {
-   "ok": false,
-   "error": "TimeoutError: The read operation timed out",
-   "trace": "gs)\n             ^^^^^^^^^^^\n  File \"/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/urllib/request.py\", line 1405, in https_open\n    return self.do_open(http.client.HTTPSConnection, req,\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/urllib/request.py\", line 1361, in do_open\n    r = h.getresponse()\n        ^^^^^^^^^^^^^^^\n  File \"/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/http/client.py\", line 1478, in getresponse\n    response.begin()\n  File \"/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/http/client.py\", line 343, in begin\n    version, status, reason = self._read_status()\n                              ^^^^^^^^^^^^^^^^^^^\n  File \"/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/http/client.py\", line 304, in _read_status\n    line = str(self.fp.readline(_MAXLINE + 1), \"iso-8859-1\")\n               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/socket.py\", line 720, in readinto\n    return self._sock.recv_into(b)\n           ^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/ssl.py\", line 1264, in recv_into\n    return self.read(nbytes, buffer)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/ssl.py\", line 1116, in read\n    return self._sslobj.read(len, buffer)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\nTimeoutError: The read operation timed out\n"
+   "ok": true,
+   "rows": 946,
+   "sec": 29.4
   },
   "產業分類": {
    "ok": true,
@@ -20,7 +20,7 @@
   "集保": {
    "ok": true,
    "rows": "20261127 已存在",
-   "sec": 2.7
+   "sec": 11.0
   }
  },
  "note": "不是交易日當天執行（例如隔天早上補抓），公告／估值／股數是『當下快照』，不能標成前一天，這次跳過"
