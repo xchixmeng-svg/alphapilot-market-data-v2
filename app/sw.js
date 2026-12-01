@@ -1,5 +1,5 @@
 /* quiet_shadow */ /* 離線時顯示最後一次成功同步的資料（規格 32.12）；資料一律先網路、失敗才用快取。 */
-const SHELL = "ap-shell-v12", DATA = "ap-data-v12";
+const SHELL = "ap-shell-v13", DATA = "ap-data-v13";
 self.addEventListener("install", e => e.waitUntil(caches.open(SHELL).then(c => c.addAll(["./", "index.html", "app.js", "manifest.json", "icon.svg"]))));
 self.addEventListener("activate", e => e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => ![SHELL, DATA].includes(k)).map(k => caches.delete(k))))));
 self.addEventListener("fetch", e => {
