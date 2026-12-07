@@ -1,0 +1,32 @@
+{
+  "dataset_version": "AlphaPilot-Data-V3.8",
+  "trade_date": "2026-11-30",
+  "generated_at": "2026-12-01T13:51:16.571403+08:00",
+  "status": "PASS",
+  "sources": {
+    "twse_ohlcv": "TWSE dated MI_INDEX",
+    "twse_institutional": "TWSE T86",
+    "tpex_ohlcv": "TPEx dated dailyQuotes / dailyTrade",
+    "tpex_institutional": "TPEx dated dailyQuotes / dailyTrade"
+  },
+  "source_dates": {
+    "twse_ohlcv": "2026-11-30",
+    "twse_institutional": "2026-11-30",
+    "tpex_ohlcv": "2026-11-30",
+    "tpex_institutional": "2026-11-30"
+  },
+  "coverage": {
+    "twse": {
+      "price_codes": 1234,
+      "institutional_codes": 1218,
+      "overlap": 1218,
+      "coverage": 0.9870340356564019
+    },
+    "tpex": {
+      "price_codes": 1008,
+      "institutional_codes": 896,
+      "overlap": 896,
+      "coverage": 0.8888888888888888
+    }
+  }
+}
