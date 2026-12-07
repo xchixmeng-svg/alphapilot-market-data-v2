@@ -1,10 +1,10 @@
 {
  "selfcheck": {
-  "date": "2026-11-18",
-  "matched": 890,
+  "date": "2026-12-07",
+  "matched": 862,
   "rate": {
    "foreign_net": 1.0,
-   "trust_net": 1.0,
+   "trust_net": 0.994199535962877,
    "dealer_net": 1.0
   }
  },
