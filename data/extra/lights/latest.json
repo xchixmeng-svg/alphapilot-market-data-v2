@@ -1,7 +1,7 @@
 {
  "date": "20261211",
- "stage": "early",
- "notify": true,
+ "stage": "evening",
+ "notify": false,
  "key": {
   "money": false,
   "people": false,
