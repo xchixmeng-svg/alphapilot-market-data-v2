@@ -1,7 +1,7 @@
 {
   "dataset_version": "AlphaPilot-Data-V3.8",
   "trade_date": "2026-12-28",
-  "generated_at": "2026-12-28T17:36:20.979339+08:00",
+  "generated_at": "2026-12-29T06:34:34.825753+08:00",
   "status": "PASS",
   "sources": {
     "twse_ohlcv": "TWSE dated MI_INDEX",
@@ -18,9 +18,9 @@
   "coverage": {
     "twse": {
       "price_codes": 1245,
-      "institutional_codes": 1192,
-      "overlap": 1192,
-      "coverage": 0.957429718875502
+      "institutional_codes": 1196,
+      "overlap": 1196,
+      "coverage": 0.9606425702811245
     },
     "tpex": {
       "price_codes": 1012,
