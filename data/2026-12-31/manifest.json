@@ -1,7 +1,7 @@
 {
   "dataset_version": "AlphaPilot-Data-V3.8",
   "trade_date": "2026-12-31",
-  "generated_at": "2027-01-02T05:43:27.200770+08:00",
+  "generated_at": "2027-01-02T15:45:34.377131+08:00",
   "status": "PASS",
   "sources": {
     "twse_ohlcv": "TWSE dated MI_INDEX",
